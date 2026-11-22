@@ -21,9 +21,19 @@ vendor credentials or private keys are included in this repository.
 - The app does not verify a firmware signature before transfer.
 - A local MITM with a trusted certificate, or a modified app, could therefore
   serve a different package that passes the header hash/CRC checks.
+- However, all current packages use `LZMA_AES`: the firmware blob is AES-CBC
+  encrypted and then LZMA compressed. The vendor AES key/IV is not in the app,
+  the XML, or the container header. The default Airoha ATK key/IV does not
+  decrypt Technics packages.
+- The container carries SHA-256 section hashes, not an RSA/ECDSA signature.
+  Only the bootloader can confirm whether an image is accepted, and it is the
+  component that holds the decryption key and any secure-boot/rollback policy.
+- RACE `1027` read-only probes can read the erased FOTA staging area and the
+  last flash page, but not the bootloader or running image, so the key cannot
+  be extracted this way.
 
 This does not imply that the headset bootloader accepts arbitrary images; the
-SoC may enforce its own signature or image-format checks.
+SoC may enforce its own signature, encryption, version or image-format checks.
 
 ## Embedded material
 
@@ -42,5 +52,5 @@ SoC may enforce its own signature or image-format checks.
 ## Responsible use
 
 Only update hardware you own. Verify model, version, package hashes and battery
-state before writing. The PoC in this repository is for research and has not
-been validated end-to-end on hardware.
+state before writing. The unmodified OTA path has been validated on an
+EAH-AZ100; modified containers have not been tested.
