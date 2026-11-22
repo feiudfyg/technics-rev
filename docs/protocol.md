@@ -50,6 +50,35 @@ RX  05 5b 03 00 d6 0c 00                 # ACK, no data
 RX  05 5d 05 00 d6 0c 00 00 5d           # status=0, role=0, battery=0x5d
 ```
 
+## Response types that matter
+
+The device does not use `0x5B` and `0x5D` consistently. The observed behavior
+for the commands used by this project is:
+
+| Command | Real response |
+|---|---|
+| 3284 check agent right | `0x5B` with data |
+| 3286 battery | `0x5D` |
+| 7175 version | `0x5D` |
+| 7172 single state | `0x5B` with data |
+| 7168 single partition | `0x5B` with data |
+| 7186 TWS state | `0x5D` |
+| 7188 TWS partition | `0x5D` |
+| 7176 start | `0x5D` |
+| 7196 transmit interval | `0x5D` |
+| 7178 start transaction | bare `0x5B` ACK |
+| 7184 TWS start transaction | `0x5D` |
+| 7174 write state | bare `0x5B` ACK |
+| 7187 TWS write state | `0x5D` |
+| 1074 / 1028 erase | `0x5D` |
+| 1026 page program | bare `0x5B` ACK |
+| 7169 integrity | `0x5D` |
+| 7185 TWS commit | `0x5B` ACK, then disconnect |
+
+Treating an empty `0x5B` ACK as the result when a `0x5D` payload is expected
+will make the transfer advance before the device is ready. Conversely, waiting
+for `0x5D` after `7178`, `7174` or `1026` will time out.
+
 ## Important RACE ids
 
 | ID | Name | Purpose |

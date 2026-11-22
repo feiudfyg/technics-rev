@@ -4,8 +4,10 @@ Research project for the firmware acquisition and OTA flow used by the
 Panasonic/Technics Audio Connect Android app (`com.panasonic.technicsaudioconnect`)
 with Airoha-based headphones.
 
-Status: **read-only RACE queries verified on a real EAH-AZ100**. The OTA write
-path is implemented as a PoC but has **not** been tested on hardware.
+Status: read-only RACE queries and a full TWS reflash of EAH-AZ100 1.040 have
+been verified on real hardware. The first transfer needed the partner
+role-switch recovery path; the second pass committed successfully. See
+`docs/az100-ota-test.md`.
 
 ## Layout
 
@@ -100,9 +102,12 @@ python tools\win_ota.py update `
 ```
 
 The update command queries the real partition addresses, erases/programs the
-agent, runs integrity checks and commits. TWS role-switch recovery is included,
-but the implementation is deliberately minimal and has not been validated on
-hardware.
+agent, runs integrity checks and commits. If the partner does not reach state
+785, it performs a role switch, reconnects and repeats the write for the other
+side. This path has been exercised on an EAH-AZ100.
+
+Use `--preflight` first to validate the file, model, battery, idle state and
+partition without writing anything.
 
 ## Safety
 
