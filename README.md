@@ -1,0 +1,113 @@
+# Technics Audio Connect reverse engineering
+
+Research project for the firmware acquisition and OTA flow used by the
+Panasonic/Technics Audio Connect Android app (`com.panasonic.technicsaudioconnect`)
+with Airoha-based headphones.
+
+Status: **read-only RACE queries verified on a real EAH-AZ100**. The OTA write
+path is implemented as a PoC but has **not** been tested on hardware.
+
+## Layout
+
+```text
+docs/                       reverse-engineering and protocol notes
+  protocol.md               RACE framing, FOTA state machine, TWS flow
+  firmware.md               metadata server, download and verification
+  security.md               security observations
+firmware/                   local firmware cache (binaries ignored by git)
+  MANIFEST.md               sizes and hashes of the local cache
+tools/
+  fota_client.py            metadata query/download CLI
+  race_proto.py             RACE framing, IDs, CRC8
+  win_ota.py                Windows RFCOMM query/update PoC
+  probe_live.py             raw RACE reply dumper
+  RfcommBridge/             C# WinRT Bluetooth RFCOMM bridge
+  certs/sdmcacert.pem       Panasonic appliance CA used by the app
+artifacts/                  local APK, decompiled work, packet plans (ignored)
+work/                       raw APK extraction and decompilation (ignored)
+```
+
+The original APK and extracted/decompiled files are intentionally not tracked.
+Firmware binaries are also excluded from git; `firmware/MANIFEST.md` records
+their hashes.
+
+## Requirements
+
+- Windows 10/11 with a Bluetooth adapter
+- .NET SDK 11 (for `RfcommBridge`)
+- Python 3.11+ and `requests`
+
+## Build the RFCOMM bridge
+
+```powershell
+dotnet build tools\RfcommBridge\RfcommBridge.csproj -c Release
+```
+
+The bridge must be paired with the headphones in Windows first. It exposes:
+
+```text
+RfcommBridge list <mac>
+RfcommBridge bridge <mac> [uuid]
+```
+
+`win_ota.py` starts the bridge in `bridge` mode automatically.
+
+## Read the headset
+
+```powershell
+python tools\win_ota.py list  --mac <headset-mac>
+python tools\win_ota.py query --mac <headset-mac>
+```
+
+`query` reads the agent side, both battery levels, both firmware versions, the
+TWS FOTA state and the staging partition. It does not write to the device.
+
+## Query/download vendor firmware metadata
+
+The vendor endpoint uses HTTP Digest credentials that are hardcoded in the APK.
+They are **not** committed here. Create a local credentials file:
+
+```powershell
+Copy-Item tools\credentials.example.json tools\local_credentials.json
+# fill in the V1..V5 digest user/password values
+```
+
+Alternatively set `TECHNICS_FOTA_CREDS` to the path of a JSON file with the
+same shape. Then:
+
+```powershell
+python tools\fota_client.py list
+python tools\fota_client.py fw EAH-AZ100G --no-download
+python tools\fota_client.py fw EAH-AZ100G
+```
+
+`tools/local_credentials.json` is ignored by git.
+
+## OTA PoC
+
+```powershell
+python tools\win_ota.py plan `
+  --file firmware\EAH-AZ100_SW1.040_market_release.bin `
+  --agent 0x08000000 --partner 0x08000000
+```
+
+`plan` only prints the RACE byte stream. The real command is:
+
+```powershell
+python tools\win_ota.py update `
+  --mac <headset-mac> `
+  --file firmware\EAH-AZ100_SW1.040_market_release.bin
+```
+
+The update command queries the real partition addresses, erases/programs the
+agent, runs integrity checks and commits. TWS role-switch recovery is included,
+but the implementation is deliberately minimal and has not been validated on
+hardware.
+
+## Safety
+
+- Do not interrupt an update once it starts.
+- Use a charged headset and a stable Bluetooth link.
+- Disconnect the phone app and other audio links first.
+- Verify the firmware model and version before writing.
+- Treat the update command as capable of bricking the device.
