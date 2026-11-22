@@ -169,7 +169,11 @@ def decrypt_package(p: Package, key: bytes, iv: bytes, out: Path, decompress: bo
 def extract_sections(p: Package, raw: bytes, outdir: Path) -> None:
     outdir.mkdir(parents=True, exist_ok=True)
     for i, s in enumerate(p.sections):
-        chunk = raw[s.source_offset:s.source_offset + s.decompressed_size]
+        # MOVER_INFO source_offset is relative to the package image, whose
+        # beginning is BASIC_INFO.firmware_offset.  The LZMA stream only
+        # contains the bytes after that header.
+        off = s.source_offset - p.firmware_offset
+        chunk = raw[off:off + s.decompressed_size]
         if len(chunk) != s.decompressed_size:
             raise ValueError(f"section {i} is truncated in raw image")
         expected = p.section_hashes[i] if i < len(p.section_hashes) else None

@@ -9,6 +9,15 @@ been verified on real hardware. The first transfer needed the partner
 role-switch recovery path; the second pass committed successfully. See
 `docs/az100-ota-test.md`.
 
+A 1.030 downgrade was also verified. On 1.030, RACE `0x1680` and full-flash
+`1027` reads work again; this exposed the hardcoded AES key/IV in the
+bootloader. The same key decrypts both 1.030 and 1.040 packages. See
+`docs/az100-downgrade-key.md`.
+
+A full 8 MiB flash dump is cached locally. The customer settings are stored in
+NVDM and exposed through PANA RACE commands; volume cap, multipoint and LE
+Audio writes have been tested and reverted. See `docs/az100-modding.md`.
+
 ## Layout
 
 ```text
@@ -16,6 +25,14 @@ docs/                       reverse-engineering and protocol notes
   protocol.md               RACE framing, FOTA state machine, TWS flow
   firmware.md               metadata server, download and verification
   firmware-format.md        Airoha container, encryption, modding feasibility
+  az100-ota-test.md         live 1.040 TWS update record
+  az100-downgrade-key.md    live 1.030 downgrade and AES key recovery
+  az100-modding.md          full flash map, NVDM/PANA settings, mod targets
+  eq.md                     custom 9/10-band parametric EQ over RACE
+  codec-flash.md            flash free space and LHDC/aptX feasibility
+  lhdc-thirdparty.md        LHDC V5 decoder and third-party firmware path
+  lhdc-binary-patch.md      AZ100 stock-firmware LHDC patch plan
+  a2dp-lhdc-analysis.md     stock A2DP codec path and LHDC findings
   security.md               security observations
 firmware/                   local firmware cache (binaries ignored by git)
   MANIFEST.md               sizes and hashes of the local cache
@@ -24,6 +41,9 @@ tools/
   fw_package.py             Airoha firmware container parser/validator
   race_proto.py             RACE framing, IDs, CRC8
   win_ota.py                Windows RFCOMM query/update PoC
+  peq_gen.py                RACE PEQ payload generator (libnative-peq.so)
+  peq_emu.py                AArch64 PEQ library emulator
+  win_eq.py                 Windows custom-EQ sender / NVDM slot tool
   probe_live.py             raw RACE reply dumper
   RfcommBridge/             C# WinRT Bluetooth RFCOMM bridge
   certs/sdmcacert.pem       Panasonic appliance CA used by the app
@@ -111,14 +131,60 @@ side. This path has been exercised on an EAH-AZ100.
 Use `--preflight` first to validate the file, model, battery, idle state and
 partition without writing anything.
 
+## Custom parametric EQ
+
+The stock UI has 8 sliders, but the firmware PEQ is parametric and accepts at
+least 10 bands. The app's own `libnative-peq.so` is used to generate the
+coefficients, which are sent over RACE 3587. This does not modify firmware.
+
+```powershell
+py -3.12 tools\win_eq.py --mac <headset-mac> `
+  --bands '[["low_shelf",100,-6,0.7], ["peaking",1000,6,2.0]]'
+```
+
+Save to custom slot 3 and switch to it:
+
+```powershell
+py -3.12 tools\win_eq.py --mac <headset-mac> --save-slot 3 --activate `
+  --bands '[["peaking",1000,6,2.0], ["peaking",2000,-4,2.5]]'
+```
+
+The tool backs up the old slot first. Realtime EQ is volatile; a power cycle
+restores the stored preset. See `docs/eq.md` for the payload/NVDM formats, the
+10-band test record and restore instructions.
+
+## Codec support
+
+The AZ100 supports SBC, AAC, LDAC and LC3. The 8 MiB flash has no spare
+executable partition: the large erased area is the FOTA staging buffer, the
+ROFS tail is for voice prompts, and the small application hole is inside the
+validated app image. LHDC appears only as a generic A2DP vendor-codec
+descriptor, and aptX is absent from the firmware. Neither can be enabled by a
+setting. See `docs/codec-flash.md` for the flash map and evidence.
+
+LHDC V5 is different from aptX: an Apache-2.0 portable C decoder exists and
+compiles to about 46 KB of flash / 13 KB RAM on Cortex-M33. A third-party
+firmware could add it, but needs A2DP/TWS/audio-path integration and a source
+device that speaks LHDC. The OnePlus Ace 5's LHDC 5.0 matches the V5 decoder;
+see `docs/lhdc-thirdparty.md` for the options and
+`docs/lhdc-binary-patch.md` for the stock-firmware patch plan.
+
+A live OnePlus Ace 5 test confirms the stock AZ100 does **not** advertise
+LHDC: the phone exposes local LHDC codec types 18/19, but the AZ100's
+selectable A2DP capabilities are only LDAC/AAC/SBC, so selection falls back to
+LDAC. IDA analysis of the 1.030 app section found the `A2DP_OPTION` builder at
+`0x0817F294` creates SBC/AAC/LDAC records only; the LHDC CIE at `0x082EA991`
+has no xrefs. See `docs/a2dp-lhdc-analysis.md` for addresses and patch stages.
+
 ## Firmware container
 
 The downloaded `.bin` is an Airoha FOTA container: a 0x100-byte header, TLV
 metadata, and an AES-CBC encrypted LZMA blob. All current Technics packages use
-`LZMA_AES` with SHA-256 integrity. The container has no RSA signature, but the
-vendor AES key/IV is not present in the app or metadata; the default Airoha ATK
-key does not work. See `docs/firmware-format.md` for the format and the
-limitations of modifying it.
+`LZMA_AES` with SHA-256 integrity. The container has no RSA signature. The
+vendor AES key/IV is not in the app or metadata, but it is stored in the
+bootloader and was recovered through the 1.030 read interfaces. The same key
+decrypts 1.030 and 1.040. See `docs/firmware-format.md` for the format and
+`docs/az100-downgrade-key.md` for the recovery test.
 
 Inspect a package:
 
@@ -128,8 +194,15 @@ python tools\fw_package.py firmware\EAH-AZ100_SW1.040_market_release.bin `
 ```
 
 The parser validates the header SHA-256, padding, TLV layout, section chain and
-optionally the XML CRC32. It does not need the AES key. `--decrypt` is available
-if a key/IV is supplied later.
+optionally the XML CRC32. With the recovered key/IV, `--decrypt` also unpacks
+and validates every section:
+
+```powershell
+python tools\fw_package.py firmware\EAH-AZ100_SW1.040_market_release.bin `
+  --decrypt --key 61736e793578747378627662367a6971 `
+  --iv 6e7437396c773774706d64373071736f `
+  --out work\az100.raw --extract work\az100_sections
+```
 
 ## Safety
 

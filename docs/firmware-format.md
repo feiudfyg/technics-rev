@@ -1,6 +1,7 @@
 # Technics / Airoha 固件包格式与“魔改”可行性
 
-本文只讨论离线分析和只读实验。固件写入有变砖风险，尤其是修改过容器、校验或分区布局的镜像。
+本文主要讨论离线分析和只读实验；1.030 降级和 key 恢复的实机过程见
+`docs/az100-downgrade-key.md`。固件写入有变砖风险，尤其是修改过容器、校验或分区布局的镜像。
 
 ## 1. 结论
 
@@ -12,8 +13,12 @@
 - 固件 blob 从 `0x1000` 开始，是 **AES-CBC 加密后的 LZMA 数据**，不是可直接反汇编的代码。
 - 容器头只有 SHA-256，没有 RSA/ECDSA 签名；`INTEGRITY_VERIFY_INFO` 保存的是解压后各 section 的 SHA-256。
 - App 侧只验证容器头 SHA-256 和服务器 XML 的 CRC32；App 不解密固件，也不验证固件代码签名。
-- 默认 Airoha ATK 的 AES key/IV（`000102...0f` / `bc66c890c4cd287c`）对 Technics 包无效。App、XML 和容器头中都没有厂商 key/IV；密钥应在耳机 bootloader/安全区中，或在厂商打包工具里。
-- 因此目前能做：解析、校验、拆分（在拿到明文后）、重新打包的理论流程；不能直接做：十六进制改几个字节后刷入。
+- 默认 Airoha ATK 的 AES key/IV（`000102...0f` / `bc66c890c4cd287c`）对 Technics 包无效。
+- 厂商 AES-128 key/IV 已从 1.030 的 bootloader 中恢复，且同样适用于 1.040：
+  - IV: `nt79lw7tpmd70qso`（flash `0x0800BA88`）
+  - key: `asny5xtsxbvb6ziq`（flash `0x0800BB62`）
+- 1.040 只是关闭了 RACE `0x1680`/放宽了 `1027` 的读取范围；FOTA 包本身仍用同一密钥，bootloader 不随普通 FOTA 更新。恢复过程见 `docs/az100-downgrade-key.md`。
+- 因此现在可以做：完整解密、拆分、修改、重新加密/压缩和重新打包；设备端是否接受修改后的镜像仍需实测。
 
 ## 2. 容器布局
 
@@ -42,7 +47,7 @@ EOF
 | `0x00F0` | IS_NVDM_INCOMPATIBLE_FLAG | 1 字节标志 |
 | `0xFFFF` | 结束标记 | |
 
-MOVER_INFO 的 `source_offset` 是**解压后镜像内的偏移**，不是容器内偏移。相邻 section 满足：
+MOVER_INFO 的 `source_offset` 是**完整解压镜像内的偏移**。LZMA 流从 `BASIC_INFO.firmware_offset`（通常 `0x1000`）开始，所以解压流中的下标要减去 `firmware_offset`：`raw_offset = source_offset - firmware_offset`。相邻 section 满足：
 
 ```
 section[i].source_offset + section[i].decompressed_size == section[i+1].source_offset
@@ -80,11 +85,16 @@ sections        3
 
 通过 SPP 发送 RACE `1027`（storage page read，payload `{0, page_count, addr_u32}`）可以读：
 
-- `0x004be000..0x007ff000`：FOTA 暂存分区，当前已擦除，全 `0xFF`。
-- `0x007ff000`：最后一页有少量配置数据。
-- `0x00000000`、`0x00001000`、`0x08000000` 等地址返回 status 3，不能借此读 bootloader/运行区。
+- 1.040：`0x004be000..0x007ff000`（FOTA 暂存分区，已擦除，全 `0xFF`）和
+  `0x007ff000` 最后一页配置；`0x00000000`、`0x00001000`、`0x08000000`
+  等地址返回 status 3。
+- 1.030：`0x00000000..0x007ff000` 都可读，包括 bootloader 和当前运行镜像。
+  `0x00000000` 与 `0x08000000` 是同一份 flash 的别名。
+- 1.030：RACE `0x1680`（read address，payload `00 00 + u32 addr`）返回
+  `status:u16 + address:u32 + value:u32`，可读 RAM。1.040 对该命令不回包。
 
-因此目前没有从耳机侧直接导出 AES key。
+key/IV 位于 bootloader 的 `0x0800BA88` 和 `0x0800BB62`，是两段 16 字节
+ASCII 字符串，可直接用 `1027` 读出。降级到 1.030 并读取这两段即可恢复 key。
 
 ## 4. App 侧与设备侧的校验
 
@@ -110,9 +120,9 @@ App（Technics Audio Connect 5.0.1）：
 
 不可行。固件 blob 是 AES-CBC 密文；改任意字节会导致对应明文块损坏，LZMA 解压失败。只改容器头 SHA-256 只能骗过 App，骗不过设备解密。
 
-### 5.2 拿到 key/IV 后重新打包
+### 5.2 使用已恢复的 key/IV 重新打包
 
-理论流程：
+流程：
 
 1. 从 `0x1000` 取密文，AES-128-CBC 解密。
 2. 修正 LZMA 头的大小字段，LZMA 解压，得到按 MOVER_INFO 布局的镜像。
@@ -128,8 +138,8 @@ App（Technics Audio Connect 5.0.1）：
 - LZMA 压缩参数不必与厂商完全一致，只要设备能解压；但容器必须能放进 `0x341000` 的暂存分区。
 - section 大小变化会改变解压布局；目标地址（`dest_offset`）不能随意改，否则 bootloader 可能写到错误分区。
 - 设备可能校验版本号、防回滚计数器、芯片型号、NVDM 兼容标志。
-- 没有厂商 key 时，第 1 步就无法完成。
 - 没有硬件编程器/恢复手段时，失败的镜像可能让耳机无法进入 FOTA，直接变砖。
+- 目前只验证了原厂 1.030/1.040 能正确解密，尚未验证修改后容器的设备端接受度。
 
 ### 5.3 不加密容器（compression_type=0/1）
 
@@ -138,8 +148,9 @@ Airoha 工具链支持 `NONE` 和 `LZMA`，但 Technics 设备是否接受非加
 ### 5.4 更现实的方向
 
 - 运行期 RACE 调参：EQ、ANC、提示音、按键、LE Audio 等，不需要改固件。
-- 语音提示包（Voice Guidance）也是同一种加密容器，不能简单替换。
-- 若要继续逆向固件，优先目标是拿到 bootloader/打包工具的 key/IV，或通过硬件调试口读取安全区；这属于高风险硬件操作。
+- 语音提示包（Voice Guidance）也是同一种加密容器；拿到 key 后也可以解密/重打包。
+- 1.030 恢复了 `0x1680` RAM read 和完整 `1027` flash read，可继续用于离线分析；1.040 没有这些读接口。
+- 修改固件仍属于高风险操作，优先做无写入的分析和校验。
 
 ## 6. 工具
 
@@ -149,15 +160,17 @@ Airoha 工具链支持 `NONE` 和 `LZMA`，但 Technics 设备是否接受非加
 python tools/fw_package.py firmware/EAH-AZ100_SW1.040_market_release.bin --crc32 2be1eadc
 ```
 
-拿到 key/IV 后：
+用恢复出的 key/IV 解密：
 
 ```powershell
 python tools/fw_package.py firmware/EAH-AZ100_SW1.040_market_release.bin `
-  --decrypt --key <32-hex> --iv <32-hex> `
+  --decrypt --key 61736e793578747378627662367a6971 `
+  --iv 6e7437396c773774706d64373071736f `
   --out work/az100.raw --extract work/az100_sections
 ```
 
-`--extract` 会用 `INTEGRITY_VERIFY_INFO` 校验每个解压 section。
+`--extract` 会用 `INTEGRITY_VERIFY_INFO` 校验每个解压 section；校验时会按
+`source_offset - firmware_offset` 取解压流中的数据。
 
 ## 7. 参考
 

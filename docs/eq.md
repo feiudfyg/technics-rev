@@ -1,0 +1,282 @@
+# Custom parametric EQ on Technics / Panasonic Airoha headsets
+
+Date: 2026-11-22
+
+Hardware: Technics EAH-AZ100, both earbuds, firmware `JNZ1ZD 1.030`
+(MAC `BC:3E:0B:20:46:3C`).
+
+The stock app exposes 8 graphic sliders, but the firmware PEQ is a parametric
+EQ. There is no need to patch the firmware: the app already sends parametric
+coefficients over RACE, and the device accepts a larger band count than the UI
+shows. A 10-band EQ was generated, sent over SPP, saved to a custom slot, made
+audible, and then restored on the test headset.
+
+## 1. Why the app only shows 8 bands
+
+`DeviceMmiAiroha5.genRealTimeUiData` maps the 8 UI gains to 9 bands:
+
+```text
+20 Hz    peaking      gain = -0.5 * UI[0]
+110 Hz   low shelf    gain = UI[0]
+250 Hz   peaking      UI[1]
+500 Hz   peaking      UI[2]
+1 kHz    peaking      UI[3]
+2.5 kHz  peaking      UI[4]
+4 kHz    peaking      UI[5]
+8 kHz    peaking      UI[6]
+12 kHz   peaking      UI[7]
+```
+
+Q values are `1, 1, 3, 3, 3, 3.5, 3.5, 3.5, 3.5`, and the default master gain
+is -7.5 dB. The 8 sliders are only a UI simplification; the native PEQ library
+and the RACE command accept arbitrary parametric bands. Nine and ten bands
+were verified on hardware.
+
+## 2. Data path
+
+```text
+Android app
+  DeviceMmiAiroha5 / AirohaPeqMgr
+    RACE 3587 (realtime PEQ)
+      SPP RFCOMM 00000000-0000-0000-0099-AABBCCDDEEFF
+        headset firmware PEQ
+```
+
+The phone-side library `libnative-peq.so` computes the 16-bit fixed-point
+coefficients. The headset only receives the coefficient package; custom EQ
+does not require a modified firmware image or a DSP toolchain.
+
+The same package can be persisted in NVDM, so it survives a power cycle.
+
+## 3. RACE 3587 payload
+
+```text
+u8   phase            normally 0
+u16  rate_count       4 (44.1k, 48k, 88.2k, 96k)
+u8[2] reserved        0, 0
+repeat rate_count:
+  u16 rate_id         44100=1, 48000=2, 88200=5, 96000=6
+  u16 coefficient_count
+  u16 coefficients[coefficient_count]
+```
+
+The coefficient block is:
+
+```text
+u16 band_count
+u16 27536
+u16 8704
+u16 band[band_count][10]    10 shorts per band
+```
+
+So `coefficient_count = 10 * bands + 3`:
+
+| bands | coeff shorts | coeff bytes | RACE frame |
+|------:|-------------:|------------:|-----------:|
+| 3     | 33           | 66          | 291        |
+| 9     | 93           | 186         | 771        |
+| 10    | 103          | 206         | 851        |
+
+The response is a `0x5B` RACE response. Status `0` means the device accepted
+the coefficients. A payload with `rate_count=0` (sometimes used as "bypass")
+is rejected with status `1` on this firmware; use a flat 9-band EQ with master
+0 dB instead.
+
+## 4. Persistent custom slots
+
+NVDM keys for the three custom EQ slots:
+
+| slot | coefficient key | UI data key |
+|-----:|----------------:|------------:|
+| 1    | `0xE42C`        | `0xEF00`    |
+| 2    | `0xE42D`        | `0xEF01`    |
+| 3    | `0xE42E`        | `0xEF02`    |
+
+The coefficient value is the RACE 3587 payload without the phase byte:
+
+```text
+u32 rate_header (rate_count + reserved)
+repeat: u16 rate_id, u16 count, u16 coefficients[count]
+```
+
+9-band value: 764 bytes; 10-band value: 844 bytes.
+
+The UI value is what the app shows in the custom-EQ editor:
+
+```text
+u8  keep_rescale
+u8[4] rescale
+repeat bands:
+  u8  enable        1 = enabled
+  u8  type          2 peaking, 3 low shelf, 4 high shelf, 0/1 XPF
+  i32 freq * 100
+  i32 gain * 100
+  i32 bw * 100      bw = freq / Q
+  i32 q * 100
+```
+
+9-band value: 167 bytes; 10-band value: 185 bytes. All integers are
+little-endian.
+
+Generic NVDM access over RACE:
+
+```text
+2560 read:   key_u16, max_len_u16
+             response: length_u16 at raw[6:8], value at raw[8:8+length]
+
+2561 write:  key_u16, value...
+             response: 0x5B, status 0
+```
+
+Only write the six custom-EQ keys above. Do not touch `0xF233`, `0xF234`,
+`0xF260`, calibration keys (`GYRCALIB`, `ACCCALIB`, `ANC_CAL_GAIN`,
+`FBC_ADJUST`, `PASSBIT*`) or `MODEL_ID`.
+
+## 5. Selecting a custom EQ
+
+RACE 2305 reads the current PEQ group index; RACE 2304 selects it:
+
+```text
+2305 request: 00 00
+     response: raw[9] = index
+
+2304 request: 00 00 index
+```
+
+Mappings observed on the AZ100:
+
+| custom EQ | group index |
+|-----------|------------:|
+| custom 1  | 3           |
+| custom 2  | 10          |
+| custom 3  | 11          |
+
+The original group index on the test device was 3. Setting 11 and reading it
+back succeeded; the original index was restored afterwards.
+
+## 6. Tooling
+
+### 6.1 `tools/peq_gen.py`
+
+Generates a RACE 3587 payload by running the vendor `libnative-peq.so` in a
+Unicorn emulator. Requirements:
+
+- Python 3.12 (`py -3.12`); Unicorn 2.1.4 crashes on Python 3.14 on this
+  Windows host.
+- `unicorn` 2.1.4 and `pyelftools`.
+- `work/lib/arm64-v8a/libnative-peq.so` extracted from the APK.
+
+Examples:
+
+```powershell
+py -3.12 tools\peq_gen.py `
+  --bands '[["peaking",1000,6,2.0]]' `
+  --out work\payload.bin --log work\payload.log
+```
+
+Band tuple format: `[type, freq_hz, gain_db, q]`. Types: `xpf_lpf`,
+`xpf_hpf`, `peaking`, `low_shelf`, `high_shelf` (numeric 0..4 also accepted).
+`--master` defaults to -7.5 dB.
+
+The generator emulates `setParam`, `set_peq_point` / `set_lsf_point` /
+`set_hsf_point` / `set_xpf_point`, `generate_cofe`,
+`change_rescale_cofe`, `get_cofe_count` and `get_cofe_param` for 44.1, 48,
+88.2 and 96 kHz. The emulator workaround is needed because Unicorn 2.1.4
+crashes on normal function returns and invalid instructions here: the sentinel
+is `br x9`, and a hook dispatches the next library call. Output is written and
+the process exits before Unicorn can unwind.
+
+### 6.2 `tools/win_eq.py`
+
+Sends the payload over SPP and optionally saves it. It uses the same
+`BridgeTransport` as the OTA tool; the C# RFCOMM bridge must be built and the
+headset paired in Windows.
+
+Realtime only (volatile):
+
+```powershell
+py -3.12 tools\win_eq.py --mac <headset-mac> `
+  --bands '[["low_shelf",100, -6, 0.7], ["peaking",1000,6,2.0], ["high_shelf",4000,4,0.7]]'
+```
+
+10-band, save to custom 3, and switch to it:
+
+```powershell
+py -3.12 tools\win_eq.py --mac <headset-mac> `
+  --save-slot 3 --activate `
+  --bands '[["low_shelf",80,4,0.7], ["peaking",160,-3,1.2],
+            ["peaking",320,2,1.5], ["peaking",640,-2,2.0],
+            ["peaking",1000,6,2.0], ["peaking",2000,-4,2.5],
+            ["peaking",4000,3,2.5], ["peaking",8000,2,3.0],
+            ["peaking",12000,-2,3.0], ["high_shelf",16000,1,0.8]]'
+```
+
+Flat / reset the realtime EQ:
+
+```powershell
+py -3.12 tools\win_eq.py --mac <headset-mac> --bypass
+```
+
+Dry run (prints the RACE frame and NVDM values, no connection):
+
+```powershell
+py -3.12 tools\win_eq.py --dry-run --bands '[["peaking",1000,6,2.0]]'
+```
+
+Before writing a slot, `win_eq.py` backs up the old coefficient and UI data to
+`work/nv_backup_slotN_YYYYMMDD_HHMMSS.json`, writes both keys, and verifies by
+reading them back. If verification fails, it restores the backup. `--activate`
+then selects the corresponding group index.
+
+To restore a slot and its original group index:
+
+```powershell
+py -3.12 work\nv_restore_backup.py <headset-mac> work\nv_backup_slot3_20261122_221839.json
+```
+
+## 7. Hardware test record
+
+On EAH-AZ100 `JNZ1ZD 1.030`:
+
+- 3-band realtime EQ (low shelf 100 Hz -6 dB, peaking 1 kHz +6 dB Q2, high
+  shelf 4 kHz +4 dB) -> RACE 3587 status 0.
+- 10-band realtime EQ -> status 0, coefficient count 103 per rate.
+- `rate_count=0` -> status 1; flat 9-band 0 dB with master 0 works as a reset.
+- `2560` read of `0xE42C` returned 764 bytes; `0xEF00` returned 167 bytes.
+- Slot 3, 9-band: wrote `0xE42E` 764 bytes and `0xEF02` 167 bytes; readback
+  identical.
+- Slot 3, 10-band: wrote 844 + 185 bytes; readback identical.
+- Group index was 3. Set to 11, read back 11, restored to 3.
+- Final 10-band test was clearly audible to the user.
+- Restored slot 3 and group index 3 from
+  `work/nv_backup_slot3_20261122_221839.json` (764/167 bytes, index 3).
+- Realtime EQ was then restored from the untouched custom-1 coefficients
+  (`0xE42C`, 764 bytes) with phase 0; RACE 3587 status 0, group 3.
+
+The firmware-level PEQ accepts at least 10 bands. More bands were not tested;
+large payloads increase transfer time and should be validated incrementally.
+
+## 8. Practical notes and risks
+
+- Realtime EQ is volatile. A power cycle restores the stored preset/slot.
+- Saving a custom slot overwrites that slot. Keep the backup JSON; it contains
+  the original coefficients, UI data and group index.
+- The device may reject `rate_count=0`; use a flat EQ instead.
+- Boosting bands can clip. Keep `--master` negative (the app uses -7.5 dB) or
+  reduce positive gains.
+- SPP requires the phone app and LE Audio connection to be disconnected first.
+  If the headset is in LE Audio mode, power-cycle it and connect over classic
+  Bluetooth before running the tool.
+- Do not write calibration or model keys. The custom-EQ keys are a reversible
+  settings layer; calibration writes may not be recoverable without a full
+  NVDM/flash backup.
+- This was validated on 1.030. 1.040 likely uses the same PEQ path, but the
+  1.040 read restrictions and PEQ behavior were not re-tested.
+
+## 9. References
+
+- `tools/peq_gen.py` - payload generator / native library emulator
+- `tools/peq_emu.py` - AArch64 ELF loader, import stubs, Unicorn sequencer
+- `tools/win_eq.py` - SPP sender, slot backup/restore, group selection
+- `docs/protocol.md` - RACE framing and general FOTA protocol
+- `docs/az100-modding.md` - NVDM/PANA settings, including PEQ keys

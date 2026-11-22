@@ -15,6 +15,7 @@ Verification rules:
 | AZ40_SW1.070_market_release.bin | 1503408 | `ffaa8a345e11e29f44acf560efe89e4e398eca845a6d3913c4e89459213b6a98` | `b038ce9a` |
 | AZ60_SW1.070_market_release.bin | 1370560 | `ef4d825fa72e369cc5cdbdf058c0a29b3a5fc8cbaf73d360ba45b2ee51f1b61d` | `f3f3ce56` |
 | EAH-A1000_SW_FW1020_marketrelease.bin | 2374560 | `2ef8cc161f719549a47104becc4da0047be607122b263418d025e6d075b23f90` | `8b7fe9c3` |
+| EAH-AZ100_SW1.030_market_release.bin | 2194640 | `794901209e56f9ec55504ba6da0518f26a7b663608d32d36f0b79d2bd0baaa39` | `245b7819` |
 | EAH-AZ100_SW1.040_market_release.bin | 2195232 | `e89e4880849d2d93d028642c7d364567ae64f4603e2b31c831be5cd81157f583` | `2be1eadc` |
 | EAH-AZ40M2_SW1.020_market_release.bin | 1603536 | `4e08fdb4fa259a9ea50cab1a5283a2ecb1bdc15106a682ecc82ebae17ccc4be9` | `3027ae24` |
 | EAH-AZ60M2_SW1.031_market_release.bin | 1697824 | `53cde5f10d8a9cebcb092555db020a4273021bf4b4888bf37cf401aff77e56dc` | `f3f09585` |
