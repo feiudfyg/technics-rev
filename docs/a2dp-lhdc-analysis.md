@@ -46,6 +46,12 @@ decompiler output is then unusable. The IDB in this project was fixed with
 `ida_idp.set_processor_type("ARM:ARMv8-M", ...)` and the affected functions
 were re-analyzed.
 
+The A2DP code also uses a shared-RAM window around `0x04000000` for codec
+records and stream nodes. The initial IDB only had `0x20000000` RAM, so
+`0x0423B498` and `0x04250370` were unmapped and their xrefs were invisible.
+Adding a `SHARED_RAM` segment `0x04000000..0x04260000` makes those references
+resolvable.
+
 ## A2DP control path
 
 | Address | Meaning |
@@ -136,10 +142,215 @@ without a decoder and verify that the phone's `mCodecsSelectableCapabilities`
 contains LHDC. Audio will be silent or fail; that still proves the negotiation
 patch is correct.
 
+## SEP/stream findings after adding shared RAM
+
+With `0x04000000..0x04260000` mapped, the `0x0423B498` config buffer has only
+one code xref besides the builder: `0x081839B4` writes a single byte to
+`0x0423B49E` (record `+6`). No direct code read of the record buffer was found.
+It may be consumed by a DMA/audio block or by a path outside the app section.
+
+The `0x04250370` list is an **AVDTP stream-node list**, not the static SEP
+capability table:
+
+- `0x082252F4` opens/allocates a 160-byte stream node and manipulates
+  `0x04250374`;
+- `0x08225160` walks/deregisters the nodes and logs
+  `bt_avdtp_deregister_sep`;
+- `0x08225AE4` is the AVDTP signaling handler (open/start/suspend/close).
+
+The static SEP/capability source is still not identified. It may live in the
+Bluetooth stack initialization, a static table that is not referenced by a
+plain 32-bit literal, or outside the app section.
+
+## Audio codec location
+
+The decrypted `section_00` (`VA 0x08013000`, size `0x10F000`) contains the
+audio codec strings:
+
+```text
+strm_a2dp
+TRIGGER_A2DP_PROCSESS_TIMER
+AIR_AAC_init / AIR_AAC_decoder
+sbc_init / sbc_frame_header_decode / sbc_frame_decode
+_CVSD_Decoder_Init / _CVSD_Decoder
+```
+
+There is no LDAC or LHDC decoder string in that section. This section appears
+to be the audio/DSP-side firmware, separate from the Bluetooth/AVDTP control
+code in section 1. A C99 LHDC decoder placed only in the app hole would still
+need a PCM handoff into this audio pipeline, or a DSP-side port.
+
+### Loading section_00 in IDA
+
+IDA's `xtensa.dll` module can load this section as a raw Xtensa image:
+
+```text
+idat -A -B -pxtensa -b801300 -Tbinary \
+  -o work/section0_xtensa.i64 \
+  work/dump/EAH-AZ100_1.030.sections/section_00_src00001000_dst00013000.bin
+```
+
+The generic module disassembles standard Xtensa instructions and recognizes
+functions that start with `entry`. It does **not** have a Hex-Rays decompiler
+for Xtensa, and Cadence HiFi5 custom instructions may show as `.byte`.
+Auto-analysis also does not create functions from a raw image; define code at
+`entry` addresses manually (for example `0x080193F4`, `0x08019470`,
+`0x08019814`) and use `add_func`.
+
+Useful observations from the Xtensa IDB:
+
+- `strm_a2dp` is at `0x08098AD8`; its pointer is stored at `0x080F0DA0`.
+- The pointer is referenced by literal-pool entries at `0x080198A4` and
+  nearby, used by code around `0x08019B00` as a log/task tag.
+- `entry` functions around `0x080193F4..0x08019854` manipulate stream state
+  and call shared-memory/dispatch helpers. This is the A2DP audio-side code to
+  inspect further.
+- Section 00 contains no LDAC/LHDC codec strings; the stock AAC/SBC/CVSD
+  decoders are present. LHDC support still requires new decoder code and a
+  PCM handoff into this section.
+
+Full HiFi5 analysis needs the Cadence Xtensa/HiFi toolchain or a matching IDA
+processor extension; generic Xtensa disassembly is enough to map data and
+calls, but not to safely rewrite the audio pipeline.
+
+### A2DP codec dispatch found in section_00
+
+After defining the `entry` functions, IDA resolves the audio-side codec
+setup. The stream object is allocated by `sub_805B4C4` (0x5DC bytes) and uses
+`+0x40` as the codec type:
+
+- `0x00` = SBC
+- `0x02` = AAC
+- `0xFF` = vendor codec; on stock firmware this is LDAC
+
+Relevant code:
+
+- `sub_805B8F4` / `sub_805B9CC` set up SBC streams; called from
+  `sub_8049C24` / `sub_804A2A0`.
+- `sub_805B700`, `sub_805B80C`, `sub_805B58C`, `sub_805B648` are other codec
+  stream setup paths. They also write `+0x40` from their codec argument.
+- `sub_805C588`, `sub_805C6CC`, `sub_805C714`, `sub_805C794` install the
+  codec callback function table at stream offsets `+0xBC..+0xD8`.
+- `sub_805C80C`, `sub_805C914`, `sub_805CAC8` are codec-specific frame/bitrate
+  helpers. The table at `0x08049974` contains `0x0805BD68`,
+  `0x0805C80C`, `0x0805C914`, and `0x0805FB00`.
+- `sub_8019B00` calls `sub_805CAC8` and uses `strm_a2dp` as its log tag; this
+  is the A2DP audio-side processing function.
+- `sub_805BD68` copies codec/stream parameters into the 0x5DC-byte object and
+  stores fields at `+0x44/+0x48/+0x4C/+0x50` and callback pointers at
+  `+0xA8/+0xAC/+0xC0/+0xC8`.
+
+The callback tables themselves split into two groups. `sub_805C588` installs
+section_00 functions (`0x0805C558`, `0x0805C4E4`, `0x0809147C`, `0x0809149C`,
+`0x08091468`, `0x0805C51C`); `sub_805C6CC` installs `0x0805C5CC`,
+`0x0805C608`, `0x080914A4`, `0x080914AC`, `0x080914B4`, `0x0805C690`.
+`sub_805C714` and `sub_805C794` instead install shared-RAM callbacks:
+`0x04706434`, `0x04706494`, `0x04703238`, `0x047064BC`, `0x0470657C` (plus
+section_00 trampolines `0x0805C74C`, `0x0805C768`, `0x0805C7C0`,
+`0x0805C7DC`). The shared-RAM group is the vendor/LDAC handoff to the other
+audio core/DSP; the section_00 group is the local SBC/AAC path.
+
+There is no vendor-ID branch for LHDC in this dispatch: all `0xFF` streams go
+to the stock vendor (LDAC) path. An LHDC port therefore needs a new codec
+branch, a decoder, and a callback table entry; advertising LHDC alone would
+route the bitstream into the LDAC decoder and fail.
+
+## HiFi5 toolchain and LHDC capability branch (2026-11-23)
+
+A matching Xtensa/HiFi5 disassembler is now built from binutils 2.41 plus the
+R128 HiFi5 overlay (`work/vendor/hifi5/binutils-build`). `objdump` decodes the
+reset vector and the A2DP codec setup correctly and agrees with IDA at
+`0x0805B700`. The full section_00 disassembly is
+`work/vendor/hifi5/section0_hifi5.asm`.
+
+The HiFi5 disassembly exposes a codec branch that the earlier generic-Xtensa
+pass missed:
+
+```text
+08049A20  l16ui a7, a3, 68        ; codec/vendor field at +0x44
+08049A29  bnei  a7, 1, 08049A2F
+...
+08049A2F  movi  a8, 53
+08049A33  addmi a8, a8, 0x4c00    ; a8 = 0x4C35 (LHDC codec id)
+08049A36  beq   a7, a8, 08049A3C
+08049A3C  l32r  a8, 0x04702728
+08049A3F  callx8 a8
+08049A42  ...                       ; log/status path
+```
+
+`0x4C35` is the LHDC codec id. The branch calls the DSP-side `0x04702728`
+setup routine, so at least part of the audio firmware is prepared for LHDC.
+This is not yet proof that a complete decoder is present, but it makes an
+advertise-only experiment worthwhile.
+
+The ARM-side A2DP capability builder is at `0x0817F294`. Its LDAC branch is:
+
+```text
+0817F36A  movs r3, #0x3c
+0817F36C  movs r2, #0x7
+0817F36E  movs r0, #0x12
+0817F370  strd r3, r2, [sp]
+0817F374  mla  r0, r0, r4, r7
+0817F378  movs r3, #0xaa          ; LDAC codec id
+0817F37A  movw r2, #0x12d         ; Sony vendor id
+0817F37E  movs r1, #1
+0817F380  bl   0x08182FE4        ; vendor codec capability writer
+```
+
+A minimal experiment replaces the LDAC capability with LHDC:
+
+```text
+0817F378: f6 44 35 43   movw r3, #0x4c35
+0817F37C: f2 40 3a 52   movw r2, #0x053a
+```
+
+`r1` is already `1` on every path that reaches this block, so the two 32-bit
+`movw` instructions fit in the same eight bytes as the original `movs` +
+`movw` + `movs`. The rest of the builder and the SEP registration are
+unchanged. This patch has only been assembled and disassembled offline; it has
+not been flashed.
+
+## Live phone-side LHDC hook (2026-11-23)
+
+The OnePlus source-side platform gate is
+`oplus_btif_lhdc_codec_is_supported` in `libbluetooth_jni.so` at
+`0x79D424`. A Vector/LSPosed module at `tools/lsposed_lhdc` patches this
+function in the `com.android.bluetooth` process through `/proc/self/mem`,
+bypassing the Magisk mount namespace. It was verified live:
+
+```text
+oplus_btif_lhdc_codec_is_supported: platform: a2dp_lhdc_codec.supported = 1
+init: initialized Source codec LHDC V5, idx 19
+init: initialized Source codec LHDC V3, idx 18
+```
+
+This only enables the phone's local LHDC codecs. The phone's
+`mCodecsSelectableCapabilities` still contains no LHDC because the headset does
+not advertise a valid LHDC SEP.
+
+The stock app-section codec table contains an LHDC V5 CIE at
+`0x082EA991`:
+
+```text
+0x082EA980: 0F 09 00 0F 01 2D 01 00 00 AA 00 A9 08 00 00
+            01 00 3A 05 00 00 35 4C 00 98 03 25 04 ...
+```
+
+`0x082EA980` is a flash alias; writing it through RACE `0x1681` resets the
+headset and the original bytes return. The internal shared-RAM record at
+`0x0423B4BC` is not the actual advertised capability buffer. The phone-side
+builder/parser pair expects the `0D 00 FF ...` form
+(`A2DP_BuildInfoLhdcV5` at `0xA80E7C`, `A2DP_ParseInfoLhdcV5` at `0xA7ED00`).
+
+See `docs/lhdc-phone-hook.md` for the module, tested logs, reverted
+experiments and the current state.
+
 ## Next steps
 
-- Locate the AVDTP SEP registration consumer for the `0x0423B498` records.
+- Locate the real AVDTP SEP capability buffer and its registration code; confirm
+  whether `0x0423B498` or the `0x082EA980` table is read by DMA/DSP firmware.
+- Map the shared-RAM vendor/LDAC callbacks (`0x0470xxxx`) and the SEP
+  capability source; determine whether an LHDC decoder can be attached there.
 - Verify the record's `type` byte and length expected by the SEP layer.
-- Find the A2DP payload dispatch that switches on codec type.
 - Generate a patched app section offline and validate SHA-256/section chain
   before any hardware write.

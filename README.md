@@ -18,6 +18,12 @@ A full 8 MiB flash dump is cached locally. The customer settings are stored in
 NVDM and exposed through PANA RACE commands; volume cap, multipoint and LE
 Audio writes have been tested and reverted. See `docs/az100-modding.md`.
 
+Phone-side LHDC work is in progress. A Vector/LSPosed module patches the native
+`oplus_btif_lhdc_codec_is_supported` gate in `com.android.bluetooth` and makes
+the phone initialize LHDC V3/V5. The stock headset still advertises only LDAC;
+the headset-side SEP/table work is not finished. See
+`docs/lhdc-phone-hook.md`.
+
 ## Layout
 
 ```text
@@ -33,6 +39,7 @@ docs/                       reverse-engineering and protocol notes
   lhdc-thirdparty.md        LHDC V5 decoder and third-party firmware path
   lhdc-binary-patch.md      AZ100 stock-firmware LHDC patch plan
   a2dp-lhdc-analysis.md     stock A2DP codec path and LHDC findings
+  lhdc-phone-hook.md        Vector/LSPosed phone hook and current blocker
   security.md               security observations
 firmware/                   local firmware cache (binaries ignored by git)
   MANIFEST.md               sizes and hashes of the local cache
@@ -41,6 +48,7 @@ tools/
   fw_package.py             Airoha firmware container parser/validator
   race_proto.py             RACE framing, IDs, CRC8
   win_ota.py                Windows RFCOMM query/update PoC
+  lsposed_lhdc/             Vector/LSPosed native LHDC gate patch
   peq_gen.py                RACE PEQ payload generator (libnative-peq.so)
   peq_emu.py                AArch64 PEQ library emulator
   win_eq.py                 Windows custom-EQ sender / NVDM slot tool
@@ -175,6 +183,13 @@ selectable A2DP capabilities are only LDAC/AAC/SBC, so selection falls back to
 LDAC. IDA analysis of the 1.030 app section found the `A2DP_OPTION` builder at
 `0x0817F294` creates SBC/AAC/LDAC records only; the LHDC CIE at `0x082EA991`
 has no xrefs. See `docs/a2dp-lhdc-analysis.md` for addresses and patch stages.
+
+The phone-side platform gate is now patched live by
+`tools/lsposed_lhdc`. This enables local LHDC V3/V5 initialization but does not
+make LHDC selectable until the headset advertises a matching SEP. Writing the
+headset's app table at `0x082EA980` is not safe through RACE RAM writes; it
+resets the headset. See `docs/lhdc-phone-hook.md` for the verified logs and the
+next headset-side work.
 
 ## Firmware container
 
