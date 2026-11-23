@@ -20,5 +20,5 @@ tools/RfcommBridge/obj/
 *.user
 .vs/
 
-# Local secrets
+# Local secrets (the example file is tracked)
 tools/local_credentials.json
