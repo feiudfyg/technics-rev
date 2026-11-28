@@ -1,12 +1,7 @@
 package de.robv.android.xposed;
 
-public interface IXposedHookLoadPackage {
-    void handleLoadPackage(LoadPackageParam lpparam) throws Throwable;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
-    class LoadPackageParam {
-        public String packageName;
-        public String processName;
-        public ClassLoader classLoader;
-        public boolean isFirstApplication;
-    }
+public interface IXposedHookLoadPackage extends IXposedMod {
+    void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable;
 }

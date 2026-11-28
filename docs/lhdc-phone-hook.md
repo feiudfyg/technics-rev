@@ -13,13 +13,17 @@ A minimal legacy-Xposed module is at `tools/lsposed_lhdc`:
 
 - package `dev.local.lhdchook`
 - scope `com.android.bluetooth`
-- finds `libbluetooth_jni.so` through `/proc/self/maps`
-- patches `oplus_btif_lhdc_codec_is_supported` (`0x79d424`) to
-  `mov w0, #1; ret` through `/proc/self/mem`
+- adds the Oplus interop record
+  `OplusA2dpEnableLhdcV3Codec` through
+  `IOplusBluetoothInteropUtil.interopDatabaseAdd`
+- sets `vendor.bluetooth.lhdc_codec.supported=true` at runtime and reconnects
+  A2DP
 
-This bypasses the Magisk mount-namespace problem: a patched
-`/system/lib64/libbluetooth_jni.so` overlay was visible in the mount namespace
-but the running Bluetooth process kept the original mapping.
+An earlier version patched `oplus_btif_lhdc_codec_is_supported` (`0x79d424`)
+to `mov w0, #1; ret` through `/proc/self/mem`. That bypassed the Magisk
+mount-namespace problem when run as root, but the module itself gets `EACCES`
+on `/proc/self/mem` on Android 15. The current source uses the Java interop
+API instead.
 
 Verified after restarting Bluetooth:
 
@@ -79,11 +83,91 @@ itself.
   reconnect/reboot.
 - A2DP offload is now reported as `1`; this did not by itself enable LHDC.
 
+## OnePlus LHDC gate follow-up (2026-11-28)
+
+- The headset-side RAM SEP at `0x0423B4BC` was changed to the valid LHDC V5
+  record `ff 01 0a 3a 05 00 00 35 4c 30 07 11 40 00 02 00 01 00`.
+  HCI confirms the headset sends the expected LHDC V5 CIE
+  `0D 00 FF 3A 05 00 00 35 4C 30 07 11 40`.
+- The phone nevertheless keeps `mCodecsSelectableCapabilities` at AAC/SBC
+  (LDAC returns after restoring the original SEP). `bt_config.conf` does show
+  `Codecs = SBC,AAC,LHDC V5`, so the advertisement is parsed and persisted.
+- The Bluetooth process was patched in memory at these OnePlus native gates:
+  `libbluetooth_jni.so+0x79d424` (platform-supported), `+0x85f96c`
+  (selectable predicate), `+0xa97d6c` (`oplus_check_skip_codec` return), the
+  global byte `+0xeae2f9`, and the `OPPO Enco` interop string at `+0x41046`.
+  Patching these before process initialization did not add LHDC to
+  `mCodecsSelectableCapabilities`; no LHDC connection was attempted.
+- `lhdcv5BT_enc: lhdcv5BT_get_bitrate: Handle is NULL!` is logged during A2DP
+  setup, but the encoder library is present and LHDC V5 is initialized as a
+  local source codec.
+- Writing `bt_config.conf` from a root shell is blocked by SELinux type
+  enforcement on `bluetooth_data_file`; writing as the Bluetooth domain (or
+  using the framework's own `setAlias`/config APIs) is required for a clean
+  `Aliase`/`SelectedCodecs` experiment.
+- All RAM patches were cleared by restarting Bluetooth, and the headset SEP was
+  restored to the original LDAC record. The phone reconnected at LDAC
+  96 kHz / 32-bit. No firmware was flashed.
+
+## Android package extraction and the exact platform gate (2026-11-29)
+
+Pulling and decompiling the Android package exposed the intended vendor path:
+
+- `/system/app/Bluetooth/Bluetooth.apk` (14,065,549 bytes) was pulled and
+  decompiled with jadx to `work/out_bt`.
+- The real Oplus code is loaded from
+  `/system_ext/framework/oplus_bluetooth_common_ext.jar` (1,710,334 bytes),
+  decompiled to `work/out_bt_ext`.
+- `OplusBtIotCmd` handles the HFP vendor command `+OESF=<num>,<value>`.
+  Value bit 32 adds the interop record `OplusA2dpEnableLhdcCodec`; the Oplus
+  company id is 224. This is the normal way an Oplus earbud whitelists itself.
+- The native A2DP path actually checks `OplusA2dpEnableLhdcV3Codec` in the
+  interop database and rejects devices in `OplusA2dpDisableLhdcV5Codec`.
+- A valid record was added through the Java API
+  `IOplusBluetoothInteropUtil.interopDatabaseAdd`; the native log confirmed
+  `interop_oplus_match_addr:[OplusA2dpEnableLhdcV3Codec] ... return 1`.
+- Disassembly of `libbluetooth_jni.so+0x79d424` shows that
+  `oplus_btif_lhdc_codec_is_supported` reads
+  `vendor.bluetooth.lhdc_codec.supported` and returns true only when the value
+  is exactly `"true"`. The value `"1"` is evaluated as false.
+- Setting the property from the LSPosed module with `SystemProperties.set`
+  reports `true` inside the process but the native code still logs
+  `platform: a2dp_lhdc_codec.supported = 0`; the property write is not visible
+  before native A2DP initialization. A boot `system.prop` KernelSU module did
+  not take effect and was removed.
+- The headset still needs a valid LHDC SEP. With the original LDAC SEP the
+  selectable list remains LDAC/AAC/SBC.
+
+This narrows the phone side to two requirements: the interop whitelist (now
+proven) and a platform support value visible before `btif_av` initialization.
+The remaining work is either setting the property early enough (init/boot
+property, before Bluetooth starts) or patching the native check before A2DP
+init; neither was left active.
+
+## Direct interop test and the remaining headset blocker (2026-11-29)
+
+- `OplusBtInteropUtil` was called directly (not through the factory default)
+  and the native log confirmed:
+  `OplusA2dpEnableLhdcV3Codec ... return 1`.
+- The native `bta_av_co` path then logged:
+  `3rd.lhdcv5 is support: true, and device is in isLhdcWhitelist 1`
+  but continued with `First codec entry SBC` / `Next codec entry SBC,AAC`.
+- The live headset record at `0x0423B4BC` was changed to the LHDC V5 record
+  `ff 01 0a 3a 05 00 00 35 4c 30 07 11 40 00 02 00 01 00` and verified by
+  readback. During the next A2DP connection the phone's selectable list still
+  contained only AAC/SBC (LHDC was not advertised as a usable remote SEP).
+  Restoring `0x0423B4BC` to LDAC immediately restored LDAC selectability.
+- Therefore the phone-side whitelist is working, but `0x0423B4BC` is not the
+  real AVDTP SEP capability buffer used for the connection. The remaining
+  blocker is the headset-side SEP/registration path, not the OnePlus gate.
+
 ## Current state
 
-- Phone module installed and scoped; LHDC source codecs initialized.
-- Phone and headset restored to LDAC after the tests.
-- Headset app table is intact; no firmware was flashed in this phase.
+- Phone module is installed; direct interop add is proven. The temporary
+  `lhdcprop` and `lhdcprop3` KernelSU modules were removed.
+- Phone and headset are back on LDAC 96 kHz / 32-bit. The headset SEP was
+  restored to `ff01082d010000aa003c0700000002000100`.
+- Headset app table and SEP are intact; no firmware was flashed in this phase.
 - No production LHDC audio has been verified.
 
 ## Next work
