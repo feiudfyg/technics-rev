@@ -1,6 +1,7 @@
 # Local research artifacts (APK, decompiled tree, packet plans, dumps)
 /artifacts/
 /work/
+*.lnk
 
 # Vendor firmware binaries; see firmware/MANIFEST.md
 /firmware/*.bin
