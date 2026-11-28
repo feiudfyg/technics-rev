@@ -1,9 +1,15 @@
 # EAH-AZ100 recovery preparation
 
-This is the recovery material for the owned EAH-AZ100 on firmware 1.030. It is
-read-only preparation; nothing here has flashed the headset.
+This is the recovery material for the owned EAH-AZ100 on firmware 1.030. It was
+initially read-only preparation.
 
-## Current good state
+> **Status 2026-11-30:** an app-only LHDC test image was flashed and committed,
+> but the headset did not boot afterwards. SPP and BLE did not return, and the
+> unit was sent to Panasonic service under warranty. Do not flash the test
+> image. The stock images and recovery files below remain the valid baseline.
+> See `docs/postmortem-az100-lhdc-flash.md`.
+
+## Pre-test good state
 
 2026-11-29 readout:
 
