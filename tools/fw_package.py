@@ -23,6 +23,10 @@ from pathlib import Path
 
 COMPRESSION = {0: "NONE", 1: "LZMA", 2: "LZMA_AES"}
 INTEGRITY = {0: "CRC32", 1: "SHA256", 2: "SHA256_RSA"}
+PROTECTED_TARGET_RANGES = (
+    (0x00000000, 0x00013000),
+    (0x08000000, 0x08013000),
+)
 TLV_NAMES = {
     0x11: "BASIC_INFO",
     0x12: "MOVER_INFO",
@@ -82,6 +86,7 @@ class Package:
             errors.append("firmware_offset + firmware_size != file size")
         if not self.sections_ok:
             errors.append("MOVER_INFO section offsets are not contiguous")
+        errors.extend(protected_target_errors(self))
         if self.section_hashes and len(self.section_hashes) != len(self.sections):
             errors.append("INTEGRITY_VERIFY_INFO count != MOVER_INFO count")
         if crc32 is not None and (zlib.crc32(self.data) & 0xFFFFFFFF) != crc32:
@@ -107,6 +112,26 @@ class Package:
         elif not quiet:
             print("container checks: OK")
         return errors
+
+
+def protected_range_errors(address: int, length: int, label: str) -> list[str]:
+    errors: list[str] = []
+    end = address + length
+    for start, limit in PROTECTED_TARGET_RANGES:
+        if address < limit and end > start:
+            errors.append(
+                f"{label} targets protected boot area "
+                f"0x{address:08x}..0x{end:08x} (blocked range "
+                f"0x{start:08x}..0x{limit:08x})")
+    return errors
+
+
+def protected_target_errors(p: Package) -> list[str]:
+    errors: list[str] = []
+    for i, s in enumerate(p.sections):
+        errors.extend(protected_range_errors(
+            s.dest_offset, s.decompressed_size, f"MOVER_INFO section {i}"))
+    return errors
 
 
 def parse(path: Path) -> Package:

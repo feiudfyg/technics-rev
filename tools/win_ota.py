@@ -29,7 +29,9 @@ import threading
 import time
 import zlib
 from dataclasses import dataclass
+from pathlib import Path
 
+import fw_package
 import race_proto as rp
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -239,6 +241,17 @@ def verify_package(data: bytes, expected_crc: str | None = None) -> tuple[str, s
     if expected_crc and crc.lower() != expected_crc.lower():
         raise RaceError(f"package CRC32 mismatch: actual={crc} expected={expected_crc}")
     return actual.hex(), crc
+
+
+def verify_safe_write_targets(path: str):
+    p = fw_package.parse(Path(path))
+    errors = fw_package.protected_target_errors(p)
+    print("MOVER targets: " + ", ".join(
+        f"0x{s.dest_offset:08x}+0x{s.decompressed_size:x}" for s in p.sections))
+    if errors:
+        raise RaceError("refusing package that writes the protected boot area: "
+                        + "; ".join(errors))
+    return p
 
 
 def version_from_filename(path: str) -> str | None:
@@ -557,6 +570,15 @@ def build_pages(data: bytes, start_addr: int, page_size: int = 256,
 
 def plan(args):
     data = open(args.file, "rb").read()
+    verify_safe_write_targets(args.file)
+    target_errors = fw_package.protected_range_errors(
+        args.agent, len(data), "plan agent area")
+    if args.partner:
+        target_errors.extend(fw_package.protected_range_errors(
+            args.partner, len(data), "plan partner area"))
+    if target_errors:
+        raise RaceError("refusing plan that writes the protected boot area: "
+                        + "; ".join(target_errors))
     pages = build_pages(data, args.agent)
     print(f"# file={args.file} bytes={len(data)} storage={args.storage}")
     print(f"# agent=0x{args.agent:08X} partner=0x{args.partner:08X} pages={len(pages)}")
@@ -667,6 +689,13 @@ def do_update(args, t: BridgeTransport):
         raise RaceError("invalid agent partition")
     if p.partner_addr == 0 or p.partner_len == 0:
         raise RaceError("this PoC only supports TWS partition reports")
+    partition_errors = fw_package.protected_range_errors(
+        p.agent_addr, p.agent_len, "agent FOTA partition")
+    partition_errors.extend(fw_package.protected_range_errors(
+        p.partner_addr, p.partner_len, "partner FOTA partition"))
+    if partition_errors:
+        raise RaceError("refusing write to protected boot area: "
+                        + "; ".join(partition_errors))
     if len(data) > p.agent_len - ERASE_SIZE:
         raise RaceError(f"firmware too large: {len(data)} > {p.agent_len - ERASE_SIZE}")
 
@@ -837,6 +866,8 @@ def main():
     if args.cmd == "plan":
         plan(args)
         return
+    if args.cmd == "update":
+        verify_safe_write_targets(args.file)
 
     if args.cmd == "list":
         # Run the bridge's service lister directly (no protocol).
@@ -861,4 +892,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RaceError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(2)
