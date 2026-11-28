@@ -345,12 +345,94 @@ builder/parser pair expects the `0D 00 FF ...` form
 See `docs/lhdc-phone-hook.md` for the module, tested logs, reverted
 experiments and the current state.
 
-## Next steps
+## 2026-11-29: LHDC is advertised, but SET_CONFIG is rejected
 
-- Locate the real AVDTP SEP capability buffer and its registration code; confirm
-  whether `0x0423B498` or the `0x082EA980` table is read by DMA/DSP firmware.
-- Map the shared-RAM vendor/LDAC callbacks (`0x0470xxxx`) and the SEP
-  capability source; determine whether an LHDC decoder can be attached there.
-- Verify the record's `type` byte and length expected by the SEP layer.
-- Generate a patched app section offline and validate SHA-256/section chain
-  before any hardware write.
+The live record at `0x0423B4BC` is in fact the source of the A2DP SEP
+advertisement. A minimal patch is enough to change the record's codec info
+length from 10 to 11 and make the AVDTP LOSC 13:
+
+```text
+ff 01 0b 3a 05 00 00 35 4c 10 02 11 00 00 02 00 01 00
+```
+
+After reconnecting, HCI showed the headset advertising:
+
+```text
+0D 00 FF 3A 05 00 00 35 4C 10 02 11 00
+```
+
+The phone accepted this as LHDC V5 (`selectable codecs: LHDC V5, AAC, SBC`)
+and sent `AVDTP_SET_CONFIGURATION` with the same codec info. The headset
+answered with AVDTP error `0xC1` (INVALID_CODEC_TYPE), then closed the stream:
+
+```text
+40 03 0c 20 01 00 07 0d 00 ff 3a 05 00 00 35 4c 10 02 11 00 00 08 00
+43 03 00 c1
+```
+
+Trying the 48 kHz/24-bit-only capability (`10 02 ...`) and a second live copy
+at `0x04250380` (`ff 00 08 2d ...`) did not change the rejection. Setting PANA
+`A2DP_OPTION` from `0x11` to `0x31` also did not add LHDC to the headset's
+GetCapabilities response. The phone-side hook and advertisement are therefore
+working; the remaining blocker is the headset's ARM A2DP SET_CONFIG/SEP
+validation, not the phone whitelist. Section 00 still contains the DSP-side
+`0x4C35` branch, so a firmware patch that adds LHDC to the ARM A2DP codec
+handling may be sufficient, but it is not proven to decode audio.
+
+All RAM patches were reverted to the stock LDAC record and the phone was left
+on LDAC 96 kHz/32-bit. No firmware was flashed.
+
+## 2026-11-30: ARM SET_CONFIG validation and offline image
+
+The `0xC1` source is now identified. `AVDTP` capability validation at
+`0x08226F38` dispatches on the codec type. For vendor codecs (`0xFF`) it
+recognizes LDAC vendor `0x012D` and calls the LDAC validator at
+`0x082273C0`; every other vendor ID goes to `0x0817F3CC`, which only logs and
+returns 0. The caller interprets 0 as `INVALID_CODEC_TYPE`. The separate
+SET_CONFIG comparison at `0x08227048` has the same pattern and calls
+`0x0817F3E8`, also a stub returning 0.
+
+The ARM image already contains LHDC plumbing beyond the advertisement:
+
+- `0x08180D74` maps vendor `0x053A` / codec `0x4C35` to the `LHDC` name.
+- `0x081B5C30` and `0x081B5CBC` compute LHDC frame/packet sizes.
+- `0x081B5DB0` builds the A2DP stream and calls both size helpers.
+- Section 00 has the Xtensa `0x4C35` branch that calls shared-RAM
+  `0x04702728`; this still needs a live decode test.
+
+A first offline image patches only the app section:
+
+```text
+0x0817F378  LDAC vendor record -> LHDC vendor/codec IDs
+0x0817F3CC  accept LHDC capability validation
+0x0817F3E8  copy the LHDC SET_CONFIG record
+0x08182FE4  emit an 11-byte LHDC V5 codec-info record
+```
+
+The record writer is changed from the stock 8-byte LDAC form to the 11-byte
+LHDC V5 form expected by the phone parser (the final `00` is part of the
+codec info):
+
+```text
+ff 01 0b 3a 05 00 00 35 4c 30 07 11 40 00 02 00 01 00
+```
+
+This replaces LDAC with LHDC V5 in the A2DP SEP. The image keeps all three
+MOVER targets (`0x13000`, `0x122000`, `0x401000`), updates the section SHA-256
+and container header, and is rejected by the OTA guard if any target enters
+the boot area. It has been validated offline only; no hardware write has been
+performed.
+
+## Status after the first hardware test
+
+The offline image passed container checks and preflight, but the headset did
+not boot after the TWS commit. SPP and BLE did not return; the unit was sent
+for warranty service. The image is quarantined and must not be flashed.
+
+The most likely cause is that the repack changed the LZMA properties from the
+stock `0x5d` (`lc=3, lp=0, pb=2`) to `0x2d` (`lc=0, lp=0, pb=1`) to avoid AES
+padding. The bootloader may only accept the stock decoder configuration.
+Any future attempt must first repack and boot-test the stock image with the
+same pipeline.
+
+See `docs/postmortem-az100-lhdc-flash.md`.

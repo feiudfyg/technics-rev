@@ -20,9 +20,23 @@ Audio writes have been tested and reverted. See `docs/az100-modding.md`.
 
 Phone-side LHDC work is in progress. A Vector/LSPosed module patches the native
 `oplus_btif_lhdc_codec_is_supported` gate in `com.android.bluetooth` and makes
-the phone initialize LHDC V3/V5. The stock headset still advertises only LDAC;
-the headset-side SEP/table work is not finished. See
-`docs/lhdc-phone-hook.md`.
+the phone initialize LHDC V3/V5. The headset's `0xC1` SET_CONFIG rejection is
+traced to the ARM vendor-codec validator. A first app-only 1.030 image
+replaced the LDAC SEP with LHDC V5, but it did not boot after commit and the
+unit was sent for warranty service. The image is quarantined; see
+`docs/postmortem-az100-lhdc-flash.md`. Do not flash it.
+
+The stock firmware and NVDM recovery images are described in
+`docs/recovery.md` before any patched-firmware flash. The package and OTA tools
+reject any MOVER_INFO target in the partition-table/bootloader ranges
+`0x0..0x13000` or `0x08000000..0x08013000`.
+
+## Current status (2026-11-30)
+
+The AZ100 test unit was sent for warranty service after the app-only LHDC
+image failed to boot. No device is currently available for hardware tests.
+The test image is quarantined; do not flash it. The stock recovery kit,
+protocol tools, EQ tools and reverse-engineering notes remain valid.
 
 ## Layout
 
@@ -40,12 +54,16 @@ docs/                       reverse-engineering and protocol notes
   lhdc-binary-patch.md      AZ100 stock-firmware LHDC patch plan
   a2dp-lhdc-analysis.md     stock A2DP codec path and LHDC findings
   lhdc-phone-hook.md        Vector/LSPosed phone hook and current blocker
+  postmortem-az100-lhdc-flash.md
+                            failed app-only LHDC test image and lessons
+  recovery.md               stock firmware, flash dump and NVDM recovery kit
   security.md               security observations
 firmware/                   local firmware cache (binaries ignored by git)
   MANIFEST.md               sizes and hashes of the local cache
 tools/
   fota_client.py            metadata query/download CLI
   fw_package.py             Airoha firmware container parser/validator
+  recovery_check.py         verify stock firmware and local recovery images
   race_proto.py             RACE framing, IDs, CRC8
   win_ota.py                Windows RFCOMM query/update PoC
   lsposed_lhdc/             Vector/LSPosed native LHDC gate patch

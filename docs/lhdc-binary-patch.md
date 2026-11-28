@@ -126,3 +126,41 @@ The 2026-11-22 IDA pass has already covered the first items. Use
 - TWS, clock drift, ANC and volume path are the likely failure points, not the
   codec math.
 - LHDC codec licensing is separate from the Apache-2.0 decoder source.
+
+## 6. Offline 1.030 test image (2026-11-30)
+
+The first app-only image is local (not tracked):
+
+```text
+firmware/EAH-AZ100_SW1.030_LHDC_test.bin
+size     2,005,344
+sha256   df1c9e4894ae3332fbad8f6383db62e431fd1ac15f53138de2b5ab33a281e3a1
+crc32    c08f70ce
+section1 500064f9eef9f70593641e2539aa5e5b13a8ce421dc0899c7af05ac12d2e42d0
+```
+
+It changes only the app section:
+
+```text
+0x0817F378  LDAC vendor record IDs -> LHDC 0x053A / 0x4C35
+0x0817F3CC  accept LHDC in capability validation
+0x0817F3E8  copy LHDC config during SET_CONFIG
+0x08182FE4  emit 11-byte LHDC V5 codec info
+```
+
+The emitted 18-byte SEP record is:
+
+```text
+ff 01 0b 3a 05 00 00 35 4c 30 07 11 40 00 02 00 01 00
+```
+
+`A2DP_OPTION` must remain `0x11` (AAC + vendor codec), otherwise the builder
+does not reach the vendor record. The stock LDAC record is replaced, so this
+is an experiment rather than a dual-codec image.
+
+The image passed offline container checks and the OTA preflight, but the
+headset did not boot after commit. SPP and BLE never returned; the device was
+sent for warranty service. The image is quarantined and must not be flashed.
+The likely cause is the non-stock LZMA properties (`0x2d` instead of stock
+`0x5d`) in the repacked container. See
+`docs/postmortem-az100-lhdc-flash.md`.
