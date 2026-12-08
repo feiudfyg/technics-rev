@@ -176,7 +176,7 @@ class Az100Repository(private val context: Context) {
             val a2dp = panaGet(16)?.firstOrNull()?.toInt()?.and(0xff) ?: 0x11
             val caseBattery = panaGet(64)?.firstOrNull()?.toInt()?.and(0xff) ?: -1
             val group = readPeqGroup()
-            val sound = SoundMode.entries.firstOrNull { it.group == group } ?: SoundMode.FLAT
+            val sound = SoundMode.entries.firstOrNull { it.group == group } ?: SoundMode.ORIGINAL
             val mode = when (outside?.firstOrNull()?.toInt()?.and(0xff)) {
                 1 -> NoiseMode.ANC
                 2 -> NoiseMode.AMBIENT
@@ -278,7 +278,7 @@ class Az100Repository(private val context: Context) {
     private suspend fun setPeqGroup(group: Int) {
         request(Race.PEQ_SET_GROUP, byteArrayOf(0, 0, group.toByte()))
         state.value = state.value.copy(
-            soundMode = SoundMode.entries.firstOrNull { it.group == group } ?: SoundMode.FLAT
+            soundMode = SoundMode.entries.firstOrNull { it.group == group } ?: SoundMode.ORIGINAL
         )
     }
 
@@ -444,7 +444,7 @@ class Az100Repository(private val context: Context) {
         state.value = state.value.copy(busy = false, error = it.message)
     }.let { }
 
-    suspend fun resetToFlat() = selectSoundMode(SoundMode.FLAT)
+    suspend fun resetToOriginal() = selectSoundMode(SoundMode.ORIGINAL)
 
     private suspend fun nvRead(key: Int): ByteArray = runCatching {
         val frame = request(

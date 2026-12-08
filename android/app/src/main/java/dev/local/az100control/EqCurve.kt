@@ -2,17 +2,39 @@ package dev.local.az100control
 
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.math.PI
@@ -26,13 +48,26 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 @Composable
-fun EqCurvePreview(bands: List<PeqBand>, masterGain: Double, modifier: Modifier = Modifier) {
-    val curveColor = MaterialTheme.colorScheme.primary
+fun EqCurvePreview(
+    bands: List<PeqBand>,
+    ancOn: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val eqColor = Color(0xFF1E88E5)
+    val transformedColor = Color(0xFF2E7D32)
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val zeroColor = MaterialTheme.colorScheme.onSurfaceVariant
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val ancOffColor = Color(0xFFD94B4B)
+    val ancOnColor = Color(0xFFE8902E)
+    val context = LocalContext.current
+    val originalResponses = remember { OriginalResponse.load(context) }
+    var showAncOn by remember(ancOn) { mutableStateOf(ancOn) }
+    val originalColor = if (showAncOn) ancOnColor else ancOffColor
 
-    Canvas(modifier.fillMaxWidth().height(248.dp)) {
+    Column(modifier) {
+        Box(Modifier.fillMaxWidth()) {
+        Canvas(Modifier.fillMaxWidth().height(248.dp)) {
         val plotLeft = 44.dp.toPx()
         val plotRight = size.width - 8.dp.toPx()
         val plotTop = 18.dp.toPx()
@@ -137,27 +172,51 @@ fun EqCurvePreview(bands: List<PeqBand>, masterGain: Double, modifier: Modifier 
         drawContext.canvas.nativeCanvas.drawText("Hz", size.width, size.height - 2.dp.toPx(), labelPaint)
 
         labelPaint.textSize = 8.5.dp.toPx()
-        val path = Path()
         val steps = 320
-        for (index in 0..steps) {
-            val freq = minHz * (maxHz / minHz).pow(index.toDouble() / steps)
-            val db = responseDb(bands, masterGain, freq)
-            val point = Offset(xFor(freq), yFor(db))
-            if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+
+        fun curvePath(dbAt: (Double) -> Double): Path {
+            val path = Path()
+            for (index in 0..steps) {
+                val freq = minHz * (maxHz / minHz).pow(index.toDouble() / steps)
+                val point = Offset(xFor(freq), yFor(dbAt(freq)))
+                if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+            }
+            return path
         }
+
         drawPath(
-            path = path,
-            color = curveColor,
-            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
+            path = curvePath { originalResponses.responseDb(it, showAncOn) },
+            color = originalColor,
+            style = Stroke(
+                width = 1.3.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(
+                    floatArrayOf(7.dp.toPx(), 4.dp.toPx()),
+                ),
+            ),
+        )
+        drawPath(
+            path = curvePath { responseDb(bands, it) },
+            color = eqColor,
+            style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round),
+        )
+        drawPath(
+            path = curvePath {
+                originalResponses.responseDb(it, showAncOn) + responseDb(bands, it)
+            },
+            color = transformedColor,
+            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
         )
 
+        labelPaint.color = transformedColor.toArgb()
         bands.forEachIndexed { index, band ->
             if (abs(band.gain) < 0.1) return@forEachIndexed
-            val db = responseDb(bands, masterGain, band.freq)
+            val db = originalResponses.responseDb(band.freq, showAncOn) +
+                responseDb(bands, band.freq)
             val point = Offset(xFor(band.freq), yFor(db))
             drawCircle(
-                color = curveColor,
-                radius = 3.dp.toPx(),
+                color = transformedColor,
+                radius = 2.5.dp.toPx(),
                 center = point,
             )
             val text = "${formatHz(band.freq)} ${formatDb(db)}"
@@ -169,10 +228,40 @@ fun EqCurvePreview(bands: List<PeqBand>, masterGain: Double, modifier: Modifier 
             drawContext.canvas.nativeCanvas.drawText(text, labelX, labelY, labelPaint)
         }
     }
+        TextButton(
+            onClick = { showAncOn = !showAncOn },
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 6.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+        ) {
+            Text(
+                if (showAncOn) "ANC on" else "ANC off",
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LegendItem(originalColor, "Original · ANC ${if (showAncOn) "on" else "off"} (no EQ)")
+            LegendItem(eqColor, "EQ")
+            LegendItem(transformedColor, "After EQ")
+        }
+    }
 }
 
-private fun responseDb(bands: List<PeqBand>, masterGain: Double, freq: Double): Double {
-    var db = masterGain
+@Composable
+private fun LegendItem(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.size(7.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private fun responseDb(bands: List<PeqBand>, freq: Double): Double {
+    var db = 0.0
     bands.forEach { band ->
         db += bandResponseDb(band, freq)
     }

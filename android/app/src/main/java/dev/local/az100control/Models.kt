@@ -7,7 +7,7 @@ enum class NoiseMode(val label: String) {
 }
 
 enum class SoundMode(val label: String, val group: Int, val slot: Int?) {
-    FLAT("Flat", 0, null),
+    ORIGINAL("Original", 0, null),
     CUSTOM1("Custom 1", 3, 1),
     CUSTOM2("Custom 2", 10, 2),
     CUSTOM3("Custom 3", 11, 3),
@@ -50,7 +50,7 @@ data class UiState(
     val ambientLevel: Int = 50,
     val noiseLevel: Int = 100,
     val adaptiveAnc: Boolean = true,
-    val soundMode: SoundMode = SoundMode.FLAT,
+    val soundMode: SoundMode = SoundMode.ORIGINAL,
     val bands: List<PeqBand> = defaultBands(),
     val masterGain: Double = -7.5,
     val multipoint: Boolean = false,

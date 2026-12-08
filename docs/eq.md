@@ -270,8 +270,9 @@ large payloads increase transfer time and should be validated incrementally.
 - Do not write calibration or model keys. The custom-EQ keys are a reversible
   settings layer; calibration writes may not be recoverable without a full
   NVDM/flash backup.
-- This was validated on 1.030. 1.040 likely uses the same PEQ path, but the
-  1.040 read restrictions and PEQ behavior were not re-tested.
+- The Android app gates realtime Apply to 1.030. NVDM slot writes
+  (`0xE42D`/`0xEF01` and `0xE42E`/`0xEF02`) and group selection were validated
+  on 1.040 with C2/C3; saved slots are usable on both versions.
 
 ## 9. References
 

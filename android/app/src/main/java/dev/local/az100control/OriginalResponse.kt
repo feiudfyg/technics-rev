@@ -1,0 +1,56 @@
+package dev.local.az100control
+
+import android.content.Context
+import kotlin.math.ln
+
+internal class OriginalCurve(
+    private val coefficients: DoubleArray,
+) {
+    fun dbAt(freq: Double): Double {
+        val clamped = freq.coerceIn(20.0, 20_000.0)
+        val t = (2.0 * ln(clamped / 20.0) / LN_1000 - 1.0).coerceIn(-1.0, 1.0)
+        var b1 = 0.0
+        var b2 = 0.0
+        for (index in coefficients.lastIndex downTo 1) {
+            val b0 = 2.0 * t * b1 - b2 + coefficients[index]
+            b2 = b1
+            b1 = b0
+        }
+        return coefficients[0] + t * b1 - b2
+    }
+
+    private companion object {
+        val LN_1000 = ln(1000.0)
+    }
+}
+
+internal class OriginalResponses(
+    private val ancOff: OriginalCurve,
+    private val ancOn: OriginalCurve,
+) {
+    fun responseDb(freq: Double, ancOn: Boolean): Double =
+        (if (ancOn) this.ancOn else ancOff).dbAt(freq)
+}
+
+internal object OriginalResponse {
+    @Volatile
+    private var cached: OriginalResponses? = null
+
+    fun load(context: Context): OriginalResponses =
+        cached ?: synchronized(this) {
+            cached ?: OriginalResponses(
+                readCurve(context, "cheb_red.txt"),
+                readCurve(context, "cheb_orange.txt"),
+            ).also { cached = it }
+        }
+
+    private fun readCurve(context: Context, assetName: String): OriginalCurve {
+        val coefficients = ArrayList<Double>()
+        context.assets.open(assetName).bufferedReader().use { reader ->
+            reader.forEachLine { line ->
+                line.trim().toDoubleOrNull()?.let(coefficients::add)
+            }
+        }
+        return OriginalCurve(coefficients.toDoubleArray())
+    }
+}

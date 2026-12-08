@@ -50,7 +50,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveCustom(slot: Int, bands: List<PeqBand>, master: Double) =
         launch { repository.saveCustom(slot, bands, master) }
 
-    fun resetToFlat() = launch { repository.resetToFlat() }
+    fun resetToOriginal() = launch { repository.resetToOriginal() }
 
     fun startUpdate(packageInfo: UpdatePackage) = launch {
         repository.state.value = repository.state.value.copy(

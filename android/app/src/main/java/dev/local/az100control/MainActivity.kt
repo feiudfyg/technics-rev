@@ -35,12 +35,10 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
@@ -227,60 +225,12 @@ private fun HomeScreen(state: UiState, viewModel: MainViewModel) {
 }
 
 @Composable
-private fun FirmwareWarningCard(state: UiState, viewModel: MainViewModel) {
-    var confirm by remember { mutableStateOf(false) }
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        ),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Warning, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Firmware 1.030 required for custom EQ", style = MaterialTheme.typography.titleMedium)
-            }
-            Text(
-                "You can view the parametric EQ, but applying or saving custom bands requires " +
-                    "firmware 1.030. Other features are unaffected. " +
-                    "Current: L ${state.versionLeft.ifBlank { "—" }} · R ${state.versionRight.ifBlank { "—" }}.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Button(
-                onClick = { confirm = true },
-                enabled = !state.fota.running && !state.busy,
-            ) {
-                Text("Downgrade to 1.030")
-            }
-        }
-    }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Downgrade firmware to 1.030?") },
-            text = {
-                Text(
-                    "The app will download the official EAH-AZ100 1.030 package, " +
-                        "then downgrade both earbuds. Keep them out of the case, above 70%, " +
-                        "and do not disconnect during the transfer."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirm = false
-                        viewModel.startUpdate(PanasonicClient.firmware103)
-                        viewModel.selectTab(2)
-                    },
-                ) { Text("Download & downgrade") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirm = false }) { Text("Cancel") }
-            },
-        )
-    }
+private fun Firmware103Note() {
+    Text(
+        "1.030-only: real-time custom EQ Apply. Saved slots work on 1.040 too.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -416,12 +366,12 @@ private fun SoundCard(state: UiState, viewModel: MainViewModel) {
                     FilterChip(
                         selected = state.soundMode == mode,
                         onClick = { viewModel.selectSoundMode(mode) },
-                        label = { Text(if (mode == SoundMode.FLAT) "Flat" else "C${mode.slot}") },
+                        label = { Text(if (mode == SoundMode.ORIGINAL) "Original" else "C${mode.slot}") },
                     )
                 }
             }
             Text(
-                "Flat plus three editable parametric 10-band profiles. " +
+                "Original plus three editable parametric 10-band profiles. " +
                     "Edit them on the Sound tab.",
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -463,15 +413,12 @@ private fun LinkCard(state: UiState, viewModel: MainViewModel) {
 @Composable
 private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
     val slot = state.soundMode.slot
-    val eqWritable = !firmwareNeedsUpdate(state)
+    val realtimeAvailable = !firmwareNeedsUpdate(state)
     if (slot == null) {
         Column(
             Modifier.fillMaxSize().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (firmwareNeedsUpdate(state)) {
-                FirmwareWarningCard(state, viewModel)
-            }
             Text("Choose a custom profile to edit", style = MaterialTheme.typography.titleLarge)
             SoundMode.entries.filter { it.slot != null }.forEach { mode ->
                 OutlinedButton(
@@ -488,9 +435,6 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        if (firmwareNeedsUpdate(state)) {
-            item { FirmwareWarningCard(state, viewModel) }
-        }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Parametric EQ", style = MaterialTheme.typography.titleLarge)
@@ -499,7 +443,7 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
                         FilterChip(
                             selected = state.soundMode == mode,
                             onClick = { viewModel.selectSoundMode(mode) },
-                            label = { Text(if (mode == SoundMode.FLAT) "Flat" else "C${mode.slot}") },
+                            label = { Text(if (mode == SoundMode.ORIGINAL) "Original" else "C${mode.slot}") },
                         )
                     }
                 }
@@ -515,9 +459,36 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
         }
         item {
             Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Harman target presets", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "10-band theoretical fits with -7.5 dB preamp. Writes and selects the slot.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.saveCustom(2, HarmanPresets.ancOff, HarmanPresets.MASTER_GAIN)
+                            },
+                            enabled = state.connected && !state.busy,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("ANC off · C2") }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.saveCustom(3, HarmanPresets.ancOn, HarmanPresets.MASTER_GAIN)
+                            },
+                            enabled = state.connected && !state.busy,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("ANC on · C3") }
+                    }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Response preview", style = MaterialTheme.typography.titleSmall)
-                    EqCurvePreview(state.bands, state.masterGain)
+                    EqCurvePreview(state.bands, state.noiseMode == NoiseMode.ANC)
                 }
             }
         }
@@ -526,17 +497,20 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
                 viewModel.setDraftBands(state.bands.toMutableList().also { it[index] = updated })
             }
         }
+        if (!realtimeAvailable) {
+            item { Firmware103Note() }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { viewModel.applyRealtime(state.bands, state.masterGain) },
-                    enabled = state.connected && !state.busy && eqWritable,
+                    enabled = state.connected && !state.busy && realtimeAvailable,
                 ) { Text("Apply") }
                 Button(
                     onClick = { viewModel.saveCustom(slot, state.bands, state.masterGain) },
-                    enabled = state.connected && !state.busy && eqWritable,
+                    enabled = state.connected && !state.busy,
                 ) { Text("Save C$slot") }
-                OutlinedButton(onClick = viewModel::resetToFlat) { Text("Flat") }
+                OutlinedButton(onClick = viewModel::resetToOriginal) { Text("Original") }
             }
         }
     }
@@ -688,9 +662,9 @@ private fun UpdatesScreen(state: UiState, viewModel: MainViewModel) {
                     Text(
                         when (packageInfo.kind) {
                             UpdateKind.FIRMWARE_104 ->
-                                "Newer stock firmware with stronger security. Custom 10-band EQ writes require 1.030."
+                                "1.040 adds stronger security. Real-time custom EQ Apply is 1.030-only; saved slots still work."
                             UpdateKind.FIRMWARE_103 ->
-                                "Stock firmware used for custom 10-band EQ."
+                                "1.030-only: real-time custom EQ Apply. Saved slots work on 1.040 as well."
                             UpdateKind.VOICE_JA ->
                                 "Japanese voice-guidance package for EAH-AZ100."
                         },
