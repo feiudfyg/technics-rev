@@ -688,9 +688,9 @@ private fun UpdatesScreen(state: UiState, viewModel: MainViewModel) {
                     Text(
                         when (packageInfo.kind) {
                             UpdateKind.FIRMWARE_104 ->
-                                "Current stock EAH-AZ100 1.040 firmware."
+                                "Newer stock firmware with stronger security. Custom 10-band EQ writes require 1.030."
                             UpdateKind.FIRMWARE_103 ->
-                                "Stock EAH-AZ100 1.030 firmware, kept as a fallback."
+                                "Stock firmware used for custom 10-band EQ."
                             UpdateKind.VOICE_JA ->
                                 "Japanese voice-guidance package for EAH-AZ100."
                         },

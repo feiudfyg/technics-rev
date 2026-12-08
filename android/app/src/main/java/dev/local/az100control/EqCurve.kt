@@ -1,23 +1,27 @@
 package dev.local.az100control
 
+import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -26,35 +30,115 @@ fun EqCurvePreview(bands: List<PeqBand>, masterGain: Double, modifier: Modifier 
     val curveColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val zeroColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(modifier.fillMaxWidth().height(180.dp).padding(top = 4.dp)) {
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Canvas(modifier.fillMaxWidth().height(248.dp)) {
+        val plotLeft = 44.dp.toPx()
+        val plotRight = size.width - 8.dp.toPx()
+        val plotTop = 18.dp.toPx()
+        val plotBottom = size.height - 28.dp.toPx()
+        val plotWidth = (plotRight - plotLeft).coerceAtLeast(1f)
+        val plotHeight = (plotBottom - plotTop).coerceAtLeast(1f)
         val minDb = -18.0
         val maxDb = 18.0
         val minHz = 20.0
         val maxHz = 20_000.0
         val logRange = ln(maxHz / minHz)
 
-        fun xFor(freq: Double): Float =
-            (size.width * (ln(freq / minHz) / logRange)).toFloat()
+        fun xFor(freq: Double): Float {
+            val clamped = freq.coerceIn(minHz, maxHz)
+            return plotLeft + (plotWidth * (ln(clamped / minHz) / logRange)).toFloat()
+        }
 
         fun yFor(db: Double): Float =
-            (size.height * (1.0 - ((db - minDb) / (maxDb - minDb)))).toFloat()
+            plotBottom - (plotHeight * ((db.coerceIn(minDb, maxDb) - minDb) / (maxDb - minDb))).toFloat()
 
-        listOf(100.0, 1_000.0, 10_000.0).forEach { freq ->
-            val x = xFor(freq)
-            drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+        val labelPaint = Paint().apply {
+            isAntiAlias = true
+            color = labelColor.toArgb()
+            textSize = 8.5.dp.toPx()
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.NORMAL)
         }
-        listOf(-12.0, -6.0, 0.0, 6.0, 12.0).forEach { db ->
-            val y = yFor(db)
+        drawRect(
+            color = gridColor,
+            topLeft = Offset(plotLeft, plotTop),
+            size = androidx.compose.ui.geometry.Size(plotWidth, plotHeight),
+            style = Stroke(width = 1.dp.toPx()),
+        )
+
+        for (db in -18..18 step 3) {
+            val y = yFor(db.toDouble())
             drawLine(
-                if (db == 0.0) zeroColor else gridColor,
-                Offset(0f, y),
-                Offset(size.width, y),
-                strokeWidth = if (db == 0.0) 1.5f else 1f,
+                color = if (db == 0) zeroColor else gridColor,
+                start = Offset(plotLeft, y),
+                end = Offset(plotRight, y),
+                strokeWidth = if (db == 0) 1.5f else 1f,
+            )
+        }
+        for (db in -18..18 step 6) {
+            val y = yFor(db.toDouble())
+            drawLine(
+                color = zeroColor,
+                start = Offset(plotLeft - 4.dp.toPx(), y),
+                end = Offset(plotLeft, y),
+                strokeWidth = 1.dp.toPx(),
+            )
+            labelPaint.textAlign = Paint.Align.RIGHT
+            val text = if (db > 0) "+$db" else db.toString()
+            drawContext.canvas.nativeCanvas.drawText(
+                text,
+                plotLeft - 7.dp.toPx(),
+                y + 3.dp.toPx(),
+                labelPaint,
             )
         }
 
+        val frequencyTicks = listOf(
+            20.0 to true,
+            50.0 to false,
+            100.0 to true,
+            200.0 to false,
+            500.0 to true,
+            1_000.0 to true,
+            2_000.0 to true,
+            5_000.0 to true,
+            10_000.0 to true,
+            20_000.0 to true,
+        )
+        frequencyTicks.forEach { (freq, major) ->
+            val x = xFor(freq)
+            drawLine(
+                color = if (major) gridColor else gridColor.copy(alpha = 0.55f),
+                start = Offset(x, plotTop),
+                end = Offset(x, plotBottom),
+                strokeWidth = if (major) 1f else 0.7f,
+            )
+            drawLine(
+                color = if (major) zeroColor else gridColor,
+                start = Offset(x, plotBottom),
+                end = Offset(x, plotBottom + if (major) 5.dp.toPx() else 3.dp.toPx()),
+                strokeWidth = if (major) 1.2f else 0.8f,
+            )
+            if (major) {
+                labelPaint.textAlign = Paint.Align.CENTER
+                drawContext.canvas.nativeCanvas.drawText(
+                    formatHz(freq),
+                    x,
+                    plotBottom + 16.dp.toPx(),
+                    labelPaint,
+                )
+            }
+        }
+
+        labelPaint.textAlign = Paint.Align.LEFT
+        labelPaint.textSize = 9.dp.toPx()
+        drawContext.canvas.nativeCanvas.drawText("dB SPL", 0f, 11.dp.toPx(), labelPaint)
+        labelPaint.textAlign = Paint.Align.RIGHT
+        drawContext.canvas.nativeCanvas.drawText("Hz", size.width, size.height - 2.dp.toPx(), labelPaint)
+
+        labelPaint.textSize = 8.5.dp.toPx()
         val path = Path()
-        val steps = 240
+        val steps = 320
         for (index in 0..steps) {
             val freq = minHz * (maxHz / minHz).pow(index.toDouble() / steps)
             val db = responseDb(bands, masterGain, freq)
@@ -64,14 +148,27 @@ fun EqCurvePreview(bands: List<PeqBand>, masterGain: Double, modifier: Modifier 
         drawPath(
             path = path,
             color = curveColor,
-            style = Stroke(width = 3f, cap = StrokeCap.Round),
+            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
         )
+
+        bands.forEachIndexed { index, band ->
+            if (abs(band.gain) < 0.1) return@forEachIndexed
+            val db = responseDb(bands, masterGain, band.freq)
+            val point = Offset(xFor(band.freq), yFor(db))
+            drawCircle(
+                color = curveColor,
+                radius = 3.dp.toPx(),
+                center = point,
+            )
+            val text = "${formatHz(band.freq)} ${formatDb(db)}"
+            labelPaint.textAlign = Paint.Align.LEFT
+            val maxTextX = plotRight - 2.dp.toPx() - labelPaint.measureText(text)
+            val labelX = (point.x + 4.dp.toPx()).coerceIn(plotLeft + 2.dp.toPx(), maxTextX)
+            val preferredY = point.y + if (index % 2 == 0) -6.dp.toPx() else 13.dp.toPx()
+            val labelY = preferredY.coerceIn(plotTop + 9.dp.toPx(), plotBottom - 2.dp.toPx())
+            drawContext.canvas.nativeCanvas.drawText(text, labelX, labelY, labelPaint)
+        }
     }
-    Text(
-        "20 Hz · 100 Hz · 1 kHz · 10 kHz · 20 kHz",
-        style = MaterialTheme.typography.labelSmall,
-        modifier = Modifier.padding(top = 2.dp),
-    )
 }
 
 private fun responseDb(bands: List<PeqBand>, masterGain: Double, freq: Double): Double {
@@ -81,6 +178,19 @@ private fun responseDb(bands: List<PeqBand>, masterGain: Double, freq: Double): 
     }
     return db.coerceIn(-30.0, 30.0)
 }
+
+private fun formatHz(freq: Double): String = when {
+    freq >= 10_000 -> "${(freq / 1_000).roundToInt()}k"
+    freq >= 1_000 -> {
+        val kilo = freq / 1_000.0
+        if (kilo == kilo.roundToInt().toDouble()) "${kilo.roundToInt()}k"
+        else String.format(Locale.US, "%.1fk", kilo)
+    }
+    else -> freq.roundToInt().toString()
+}
+
+private fun formatDb(db: Double): String =
+    String.format(Locale.US, "%+.1f", db)
 
 private fun bandResponseDb(band: PeqBand, freq: Double): Double {
     val sampleRate = 48_000.0
