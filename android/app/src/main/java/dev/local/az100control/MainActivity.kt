@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -217,11 +218,70 @@ private fun HomeScreen(state: UiState, viewModel: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        if (firmwareNeedsUpdate(state)) {
+            item { FirmwareWarningCard(state, viewModel) }
+        }
         item { ConnectionCard(state, viewModel) }
         item { BatteryCard(state) }
         item { NoiseCard(state, viewModel) }
         item { SoundCard(state, viewModel) }
         item { LinkCard(state, viewModel) }
+    }
+}
+
+@Composable
+private fun FirmwareWarningCard(state: UiState, viewModel: MainViewModel) {
+    var confirm by remember { mutableStateOf(false) }
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Warning, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Firmware 1.030 required", style = MaterialTheme.typography.titleMedium)
+            }
+            Text(
+                "This app uses the 10-band parametric EQ on firmware 1.030. " +
+                    "Current: L ${state.versionLeft.ifBlank { "—" }} · R ${state.versionRight.ifBlank { "—" }}.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button(
+                onClick = { confirm = true },
+                enabled = !state.fota.running && !state.busy,
+            ) {
+                Text("Upgrade to 1.030")
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Upgrade firmware to 1.030?") },
+            text = {
+                Text(
+                    "The app will download the official EAH-AZ100 1.030 package, " +
+                        "then flash both earbuds. Keep them out of the case, above 70%, " +
+                        "and do not disconnect during the transfer."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirm = false
+                        viewModel.startUpdate(PanasonicClient.firmware103)
+                        viewModel.selectTab(2)
+                    },
+                ) { Text("Download & upgrade") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

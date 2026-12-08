@@ -28,6 +28,14 @@ data class FotaState(
     val completed: Boolean = false,
 )
 
+fun firmwareNeedsUpdate(state: UiState): Boolean =
+    state.connected &&
+        state.versionLeft.isNotBlank() &&
+        state.versionRight.isNotBlank() &&
+        (!isFirmware103(state.versionLeft) || !isFirmware103(state.versionRight))
+
+fun isFirmware103(version: String): Boolean = Regex("""\b1\.030\b""").containsMatchIn(version)
+
 data class UiState(
     val connecting: Boolean = false,
     val connected: Boolean = false,
