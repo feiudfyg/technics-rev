@@ -218,9 +218,6 @@ private fun HomeScreen(state: UiState, viewModel: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        if (firmwareNeedsUpdate(state)) {
-            item { FirmwareWarningCard(state, viewModel) }
-        }
         item { ConnectionCard(state, viewModel) }
         item { BatteryCard(state) }
         item { NoiseCard(state, viewModel) }
@@ -243,10 +240,11 @@ private fun FirmwareWarningCard(state: UiState, viewModel: MainViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Warning, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Firmware 1.030 required", style = MaterialTheme.typography.titleMedium)
+                Text("Firmware 1.030 required for custom EQ", style = MaterialTheme.typography.titleMedium)
             }
             Text(
-                "This app uses the 10-band parametric EQ on firmware 1.030. " +
+                "You can view the parametric EQ, but applying or saving custom bands requires " +
+                    "firmware 1.030. Other features are unaffected. " +
                     "Current: L ${state.versionLeft.ifBlank { "—" }} · R ${state.versionRight.ifBlank { "—" }}.",
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -254,18 +252,18 @@ private fun FirmwareWarningCard(state: UiState, viewModel: MainViewModel) {
                 onClick = { confirm = true },
                 enabled = !state.fota.running && !state.busy,
             ) {
-                Text("Upgrade to 1.030")
+                Text("Downgrade to 1.030")
             }
         }
     }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Upgrade firmware to 1.030?") },
+            title = { Text("Downgrade firmware to 1.030?") },
             text = {
                 Text(
                     "The app will download the official EAH-AZ100 1.030 package, " +
-                        "then flash both earbuds. Keep them out of the case, above 70%, " +
+                        "then downgrade both earbuds. Keep them out of the case, above 70%, " +
                         "and do not disconnect during the transfer."
                 )
             },
@@ -276,7 +274,7 @@ private fun FirmwareWarningCard(state: UiState, viewModel: MainViewModel) {
                         viewModel.startUpdate(PanasonicClient.firmware103)
                         viewModel.selectTab(2)
                     },
-                ) { Text("Download & upgrade") }
+                ) { Text("Download & downgrade") }
             },
             dismissButton = {
                 TextButton(onClick = { confirm = false }) { Text("Cancel") }
@@ -465,11 +463,15 @@ private fun LinkCard(state: UiState, viewModel: MainViewModel) {
 @Composable
 private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
     val slot = state.soundMode.slot
+    val eqWritable = !firmwareNeedsUpdate(state)
     if (slot == null) {
         Column(
             Modifier.fillMaxSize().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (firmwareNeedsUpdate(state)) {
+                FirmwareWarningCard(state, viewModel)
+            }
             Text("Choose a custom profile to edit", style = MaterialTheme.typography.titleLarge)
             SoundMode.entries.filter { it.slot != null }.forEach { mode ->
                 OutlinedButton(
@@ -486,6 +488,9 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        if (firmwareNeedsUpdate(state)) {
+            item { FirmwareWarningCard(state, viewModel) }
+        }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Parametric EQ", style = MaterialTheme.typography.titleLarge)
@@ -525,11 +530,11 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { viewModel.applyRealtime(state.bands, state.masterGain) },
-                    enabled = state.connected && !state.busy,
+                    enabled = state.connected && !state.busy && eqWritable,
                 ) { Text("Apply") }
                 Button(
                     onClick = { viewModel.saveCustom(slot, state.bands, state.masterGain) },
-                    enabled = state.connected && !state.busy,
+                    enabled = state.connected && !state.busy && eqWritable,
                 ) { Text("Save C$slot") }
                 OutlinedButton(onClick = viewModel::resetToFlat) { Text("Flat") }
             }
@@ -634,6 +639,18 @@ private fun formatNumber(value: Double): String =
     if (value == value.toInt().toDouble()) value.toInt().toString()
     else String.format(java.util.Locale.US, "%.2f", value)
 
+private fun updateActionLabel(packageInfo: UpdatePackage, state: UiState): String {
+    val both103 = state.versionLeft.contains("1.030") && state.versionRight.contains("1.030")
+    val both104 = state.versionLeft.contains("1.040") && state.versionRight.contains("1.040")
+    return when (packageInfo.kind) {
+        UpdateKind.FIRMWARE_104 ->
+            if (both104) "Reinstall 1.040" else "Upgrade to 1.040"
+        UpdateKind.FIRMWARE_103 ->
+            if (both103) "Reinstall 1.030" else "Downgrade to 1.030"
+        UpdateKind.VOICE_JA -> "Download & flash voice"
+    }
+}
+
 @Composable
 private fun UpdatesScreen(state: UiState, viewModel: MainViewModel) {
     var pending by remember { mutableStateOf<UpdatePackage?>(null) }
@@ -687,13 +704,7 @@ private fun UpdatesScreen(state: UiState, viewModel: MainViewModel) {
                         onClick = { pending = packageInfo },
                         enabled = state.connected && !busy,
                     ) {
-                        Text(
-                            when (packageInfo.kind) {
-                                UpdateKind.FIRMWARE_104 -> "Download & flash 1.040"
-                                UpdateKind.FIRMWARE_103 -> "Download & flash 1.030"
-                                UpdateKind.VOICE_JA -> "Download & flash voice"
-                            }
-                        )
+                        Text(updateActionLabel(packageInfo, state))
                     }
                 }
             }
@@ -725,7 +736,15 @@ private fun UpdatesScreen(state: UiState, viewModel: MainViewModel) {
     pending?.let { packageInfo ->
         AlertDialog(
             onDismissRequest = { pending = null },
-            title = { Text("Flash ${packageInfo.kind.displayName}?") },
+            title = {
+                Text(
+                    when (packageInfo.kind) {
+                        UpdateKind.FIRMWARE_104 -> "Upgrade firmware to 1.040?"
+                        UpdateKind.FIRMWARE_103 -> "Downgrade firmware to 1.030?"
+                        UpdateKind.VOICE_JA -> "Flash Japanese voice guidance?"
+                    }
+                )
+            },
             text = {
                 Text(
                     "This writes the official package to the headset and then commits it. " +
