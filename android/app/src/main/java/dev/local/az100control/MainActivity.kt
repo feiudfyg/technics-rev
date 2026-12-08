@@ -296,6 +296,7 @@ private fun BatteryLine(label: String, value: Int) {
 @Composable
 private fun NoiseCard(state: UiState, viewModel: MainViewModel) {
     var ambient by remember(state.ambientLevel) { mutableFloatStateOf(state.ambientLevel.toFloat()) }
+    var ambientDragging by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Noise control", style = MaterialTheme.typography.titleMedium)
@@ -318,11 +319,26 @@ private fun NoiseCard(state: UiState, viewModel: MainViewModel) {
             }
             SettingSwitch("Adaptive ANC", state.adaptiveAnc) { viewModel.setAdaptiveAnc(it) }
             if (state.noiseMode == NoiseMode.AMBIENT) {
-                Text("Ambient level", style = MaterialTheme.typography.bodyMedium)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Ambient level", style = MaterialTheme.typography.bodyMedium)
+                    if (ambientDragging) {
+                        Text("${ambient.roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
                 androidx.compose.material3.Slider(
                     value = ambient,
-                    onValueChange = { ambient = it },
-                    onValueChangeFinished = { viewModel.setAmbientLevel(ambient.roundToInt()) },
+                    onValueChange = {
+                        ambient = it
+                        ambientDragging = true
+                    },
+                    onValueChangeFinished = {
+                        ambientDragging = false
+                        viewModel.setAmbientLevel(ambient.roundToInt())
+                    },
                     valueRange = 0f..100f,
                     enabled = state.connected,
                 )
