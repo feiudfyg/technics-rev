@@ -3,6 +3,7 @@ package dev.local.az100control
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.util.Log
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
@@ -23,7 +24,12 @@ import kotlin.math.roundToInt
 class Az100Repository(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val parser = RaceParser()
-    private val pending = ConcurrentHashMap<Int, CompletableDeferred<RaceFrame>>()
+    private data class PendingRequest(
+        val deferred: CompletableDeferred<RaceFrame>,
+        val expectedType: Int?,
+    )
+
+    private val pending = ConcurrentHashMap<Int, PendingRequest>()
     private val requestMutex = Mutex()
     private var transport: SppTransport? = null
     private var bluetoothDevice: BluetoothDevice? = null
@@ -97,12 +103,20 @@ class Az100Repository(private val context: Context) {
                 val count = input.read(buffer)
                 if (count < 0) break
                 parser.feed(buffer.copyOf(count)).forEach { frame ->
-                    pending.remove(frame.id)?.complete(frame)
+                    val request = pending[frame.id]
+                    if (request != null &&
+                        (request.expectedType == null || request.expectedType == frame.type)
+                    ) {
+                        pending.remove(frame.id, request)
+                        request.deferred.complete(frame)
+                    }
                 }
             }
         } catch (_: Throwable) {
         } finally {
-            pending.values.forEach { it.completeExceptionally(IllegalStateException("SPP disconnected")) }
+            pending.values.forEach {
+                it.deferred.completeExceptionally(IllegalStateException("SPP disconnected"))
+            }
             pending.clear()
             if (transport === t) {
                 transport = null
@@ -126,26 +140,31 @@ class Az100Repository(private val context: Context) {
         id: Int,
         payload: ByteArray = ByteArray(0),
         timeoutMillis: Long = 6000,
+        expectedType: Int? = null,
     ): RaceFrame = requestMutex.withLock {
         val t = transport ?: error("Headset is not connected")
         val deferred = CompletableDeferred<RaceFrame>()
-        pending[id] = deferred
+        val request = PendingRequest(deferred, expectedType)
+        pending[id] = request
         try {
             t.output.write(raceFrame(id, payload))
             t.output.flush()
             withTimeout(timeoutMillis) { deferred.await() }
         } finally {
-            pending.remove(id)
+            pending.remove(id, request)
         }
     }
 
     private suspend fun refresh() {
         state.value = state.value.copy(busy = true)
         try {
+            val agentIsRight = checkAgent()
             val leftVersion = readVersion(0)
             val rightVersion = readVersion(1)
-            val leftBattery = readBattery(0)
-            val rightBattery = readBattery(1)
+            val battery0 = readBattery(0)
+            val battery1 = readBattery(1)
+            val leftBattery = if (agentIsRight) battery1 else battery0
+            val rightBattery = if (agentIsRight) battery0 else battery1
             val outside = panaGet(10)
             val adaptive = panaGet(103)?.firstOrNull()?.toInt()?.and(0xff) == 1
             val multi = panaGet(50)?.firstOrNull()?.toInt()?.and(0xff) == 1
@@ -166,6 +185,10 @@ class Az100Repository(private val context: Context) {
             }
             val noiseLevel = outside?.getOrNull(1)?.toInt()?.and(0xff) ?: state.value.noiseLevel
             val ambientLevel = outside?.getOrNull(2)?.toInt()?.and(0xff) ?: state.value.ambientLevel
+            Log.d(
+                "AZ100Control",
+                "refresh agentIsRight=$agentIsRight b0=$battery0 b1=$battery1 mapped L=$leftBattery R=$rightBattery",
+            )
             state.value = state.value.copy(
                 versionLeft = leftVersion,
                 versionRight = rightVersion,
@@ -191,13 +214,49 @@ class Az100Repository(private val context: Context) {
         }
     }
 
+    private suspend fun checkAgent(): Boolean = runCatching {
+        val frame = request(Race.CHECK_AGENT, expectedType = Race.RESPONSE)
+        val right = (frame.data.firstOrNull()?.toInt()?.and(0xff) ?: 0) != 0
+        Log.d(
+            "AZ100Control",
+            "checkAgent type=0x${frame.type.toString(16)} payload=${frame.payload.toHex()} data=${frame.data.toHex()} agentIsRight=$right",
+        )
+        right
+    }.getOrDefault(false)
+
     private suspend fun readBattery(role: Int): Int = runCatching {
-        val frame = request(Race.GET_BATTERY, byteArrayOf(role.toByte()))
-        frame.data.getOrNull(1)?.toInt()?.and(0xff) ?: -1
+        val frame = request(
+            Race.GET_BATTERY,
+            byteArrayOf(role.toByte()),
+            expectedType = Race.INDICATION,
+        )
+        val level = frame.data.getOrNull(1)?.toInt()?.and(0xff) ?: -1
+        Log.d(
+            "AZ100Control",
+            "battery role=$role type=0x${frame.type.toString(16)} payload=${frame.payload.toHex()} data=${frame.data.toHex()} level=$level",
+        )
+        level
     }.getOrDefault(-1)
 
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    suspend fun refreshBattery() = runCatching {
+        if (state.value.fota.running) return@runCatching
+        val agentIsRight = checkAgent()
+        val battery0 = readBattery(0)
+        val battery1 = readBattery(1)
+        state.value = state.value.copy(
+            batteryLeft = if (agentIsRight) battery1 else battery0,
+            batteryRight = if (agentIsRight) battery0 else battery1,
+        )
+    }
+
     private suspend fun readVersion(role: Int): String = runCatching {
-        val frame = request(Race.GET_VERSION, byteArrayOf(role.toByte()))
+        val frame = request(
+            Race.GET_VERSION,
+            byteArrayOf(role.toByte()),
+            expectedType = Race.INDICATION,
+        )
         val length = frame.data.getOrNull(1)?.toInt()?.and(0xff) ?: 0
         frame.data.copyOfRange(2, (2 + length).coerceAtMost(frame.data.size))
             .toString(Charsets.US_ASCII).trimEnd('\u0000')

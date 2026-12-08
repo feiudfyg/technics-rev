@@ -73,6 +73,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -148,6 +149,13 @@ private fun AppContent(viewModel: MainViewModel) {
         if (text != null) {
             snackbar.showSnackbar(text)
             viewModel.clearMessages()
+        }
+    }
+    LaunchedEffect(state.connected) {
+        if (!state.connected) return@LaunchedEffect
+        while (true) {
+            viewModel.refreshBattery()
+            delay(60_000)
         }
     }
 

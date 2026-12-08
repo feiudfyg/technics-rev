@@ -17,6 +17,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnect() = repository.disconnect()
 
+    fun refreshBattery() = launch { repository.refreshBattery() }
+
     fun selectTab(index: Int) {
         selectedTab.value = index
     }
