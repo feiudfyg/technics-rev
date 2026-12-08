@@ -560,14 +560,22 @@ private fun UpdatesScreen(state: UiState, viewModel: MainViewModel) {
                 }
             }
         }
-        items(listOf(PanasonicClient.firmware, PanasonicClient.voiceJa)) { packageInfo ->
+        items(
+            listOf(
+                PanasonicClient.firmware104,
+                PanasonicClient.firmware103,
+                PanasonicClient.voiceJa,
+            )
+        ) { packageInfo ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(packageInfo.kind.displayName, style = MaterialTheme.typography.titleMedium)
                     Text(
                         when (packageInfo.kind) {
-                            UpdateKind.FIRMWARE ->
-                                "Stock EAH-AZ100 1.030. This is the version used by the 10-band parametric EQ path in this app."
+                            UpdateKind.FIRMWARE_104 ->
+                                "Current stock EAH-AZ100 1.040 firmware."
+                            UpdateKind.FIRMWARE_103 ->
+                                "Stock EAH-AZ100 1.030 firmware, kept as a fallback."
                             UpdateKind.VOICE_JA ->
                                 "Japanese voice-guidance package for EAH-AZ100."
                         },
@@ -582,8 +590,11 @@ private fun UpdatesScreen(state: UiState, viewModel: MainViewModel) {
                         enabled = state.connected && !busy,
                     ) {
                         Text(
-                            if (packageInfo.kind == UpdateKind.FIRMWARE) "Download & flash 1.030"
-                            else "Download & flash voice"
+                            when (packageInfo.kind) {
+                                UpdateKind.FIRMWARE_104 -> "Download & flash 1.040"
+                                UpdateKind.FIRMWARE_103 -> "Download & flash 1.030"
+                                UpdateKind.VOICE_JA -> "Download & flash voice"
+                            }
                         )
                     }
                 }

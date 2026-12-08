@@ -26,7 +26,8 @@ data class UpdatePackage(
 )
 
 enum class UpdateKind(val displayName: String) {
-    FIRMWARE("Firmware 1.030"),
+    FIRMWARE_103("Firmware 1.030"),
+    FIRMWARE_104("Firmware 1.040"),
     VOICE_JA("Japanese voice guidance"),
 }
 
@@ -34,8 +35,8 @@ object PanasonicClient {
     private const val DOWNLOAD = "https://appsdmfdl.svrpf.jp"
     private val allowedHosts = setOf("appsdmfdl.svrpf.jp", "appsdmvchk.svrpf.jp")
 
-    val firmware = UpdatePackage(
-        kind = UpdateKind.FIRMWARE,
+    val firmware103 = UpdatePackage(
+        kind = UpdateKind.FIRMWARE_103,
         fileName = "EAH-AZ100_SW1.030_market_release.bin",
         url = "$DOWNLOAD/dl/EAH-AZ100/BT_00103000/EAH-AZ100_SW1.030_market_release.bin",
         userAgent = "EAH-AZ100 BT_00103000",
@@ -43,6 +44,17 @@ object PanasonicClient {
         crc32 = "245b7819",
         headerSha256 = "5b9108fdcbe345a11df4fb46d74a41ed2a935f7a03a6caf0fa127c296c2c44cf",
         fileSha256 = "794901209e56f9ec55504ba6da0518f26a7b663608d32d36f0b79d2bd0baaa39",
+    )
+
+    val firmware104 = UpdatePackage(
+        kind = UpdateKind.FIRMWARE_104,
+        fileName = "EAH-AZ100_SW1.040_market_release.bin",
+        url = "$DOWNLOAD/dl/EAH-AZ100/BT_00104000/EAH-AZ100_SW1.040_market_release.bin",
+        userAgent = "EAH-AZ100 BT_00104000",
+        size = 2_195_232,
+        crc32 = "2be1eadc",
+        headerSha256 = "59590aba8975a42fcfe4dfa071ee53c4b1b5091d833184a1059e37c414f2c655",
+        fileSha256 = "e89e4880849d2d93d028642c7d364567ae64f4603e2b31c831be5cd81157f583",
     )
 
     val voiceJa = UpdatePackage(
