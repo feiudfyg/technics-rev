@@ -68,6 +68,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -442,8 +443,16 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
                         "Apply is volatile; Save writes the selected custom slot.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                NumberField("Master gain (dB)", state.masterGain) {
-                    viewModel.setDraftMasterGain(it.coerceIn(-24.0, 6.0))
+                NumberField("Master gain (dB)", state.masterGain, -24.0, 6.0) {
+                    viewModel.setDraftMasterGain(it)
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Response preview", style = MaterialTheme.typography.titleSmall)
+                    EqCurvePreview(state.bands, state.masterGain)
                 }
             }
         }
@@ -478,14 +487,14 @@ private fun BandCard(index: Int, band: PeqBand, onChange: (PeqBand) -> Unit) {
                 TypePicker(band.type) { onChange(band.copy(type = it)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField("Hz", band.freq, Modifier.weight(1f)) {
-                    onChange(band.copy(freq = it.coerceIn(20.0, 20000.0)))
+                NumberField("Hz", band.freq, 20.0, 20000.0, Modifier.weight(1f)) {
+                    onChange(band.copy(freq = it))
                 }
-                NumberField("Gain", band.gain, Modifier.weight(1f)) {
-                    onChange(band.copy(gain = it.coerceIn(-12.0, 12.0)))
+                NumberField("Gain", band.gain, -12.0, 12.0, Modifier.weight(1f)) {
+                    onChange(band.copy(gain = it))
                 }
-                NumberField("Q", band.q, Modifier.weight(1f)) {
-                    onChange(band.copy(q = it.coerceIn(0.1, 10.0)))
+                NumberField("Q", band.q, 0.1, 10.0, Modifier.weight(1f)) {
+                    onChange(band.copy(q = it))
                 }
             }
         }
@@ -515,20 +524,49 @@ private fun TypePicker(type: Int, onChange: (Int) -> Unit) {
 private fun NumberField(
     label: String,
     value: Double,
+    min: Double,
+    max: Double,
     modifier: Modifier = Modifier,
     onChange: (Double) -> Unit,
 ) {
     var text by remember(value) { mutableStateOf(formatNumber(value)) }
+    var focused by remember { mutableStateOf(false) }
+
+    fun commit() {
+        val parsed = text.toDoubleOrNull() ?: value
+        val clamped = parsed.coerceIn(min, max)
+        text = formatNumber(clamped)
+        if (clamped != value) onChange(clamped)
+    }
+
     OutlinedTextField(
         value = text,
         onValueChange = { next ->
-            text = next
-            next.toDoubleOrNull()?.let(onChange)
+            if (next.isEmpty() ||
+                next == "-" ||
+                next == "." ||
+                next == "-." ||
+                next.toDoubleOrNull() != null
+            ) {
+                text = next
+                next.toDoubleOrNull()?.let {
+                    when {
+                        it > max -> {
+                            text = formatNumber(max)
+                            onChange(max)
+                        }
+                        it in min..max -> onChange(it)
+                    }
+                }
+            }
         },
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { state ->
+            if (focused && !state.isFocused) commit()
+            focused = state.isFocused
+        },
     )
 }
 
