@@ -317,14 +317,16 @@ private fun NoiseCard(state: UiState, viewModel: MainViewModel) {
                 }
             }
             SettingSwitch("Adaptive ANC", state.adaptiveAnc) { viewModel.setAdaptiveAnc(it) }
-            Text("Ambient level", style = MaterialTheme.typography.bodyMedium)
-            androidx.compose.material3.Slider(
-                value = ambient,
-                onValueChange = { ambient = it },
-                onValueChangeFinished = { viewModel.setAmbientLevel(ambient.roundToInt()) },
-                valueRange = 0f..100f,
-                enabled = state.connected,
-            )
+            if (state.noiseMode == NoiseMode.AMBIENT) {
+                Text("Ambient level", style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.material3.Slider(
+                    value = ambient,
+                    onValueChange = { ambient = it },
+                    onValueChangeFinished = { viewModel.setAmbientLevel(ambient.roundToInt()) },
+                    valueRange = 0f..100f,
+                    enabled = state.connected,
+                )
+            }
         }
     }
 }
