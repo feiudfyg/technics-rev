@@ -684,7 +684,14 @@ private fun SettingsScreen(
                         )
                     }
                 }
-                Text("Safe maximum volume", style = MaterialTheme.typography.bodyMedium)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Safe maximum volume", style = MaterialTheme.typography.bodyMedium)
+                    Text("${safeVolume.roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                }
                 androidx.compose.material3.Slider(
                     value = safeVolume,
                     onValueChange = { safeVolume = it },
