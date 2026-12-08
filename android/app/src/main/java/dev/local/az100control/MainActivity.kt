@@ -676,11 +676,11 @@ private fun SettingsScreen(
                 Divider(Modifier.padding(vertical = 6.dp))
                 Text("Auto power off", style = MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(5, 10, 30, 60).forEach { minutes ->
+                    listOf(0, 5, 10, 30, 60).forEach { minutes ->
                         FilterChip(
                             selected = state.autoPowerOff == minutes,
                             onClick = { viewModel.setAutoPowerOff(minutes) },
-                            label = { Text("${minutes}m") },
+                            label = { Text(if (minutes == 0) "Never" else "${minutes}m") },
                         )
                     }
                 }

@@ -491,12 +491,13 @@ class Az100Repository(private val context: Context) {
 
     private fun ByteArray.parseAutoPowerOff(): Int {
         if (isEmpty()) return 30
+        val mode = this[0].toInt() and 0xff
+        if (mode == 0) return 0
         if (size >= 2) {
             val minutes = this[1].toInt() and 0xff
             if (minutes in listOf(5, 10, 30, 60)) return minutes
         }
-        val value = this[0].toInt() and 0xff
-        return if (value in listOf(5, 10, 30, 60)) value else 30
+        return if (mode in listOf(5, 10, 30, 60)) mode else 30
     }
 }
 
