@@ -23,3 +23,9 @@ tools/RfcommBridge/obj/
 
 # Local secrets (the example file is tracked)
 tools/local_credentials.json
+
+# Android local SDK/credentials and build output
+/android/local.properties
+/android/.gradle/
+/android/build/
+/android/app/build/

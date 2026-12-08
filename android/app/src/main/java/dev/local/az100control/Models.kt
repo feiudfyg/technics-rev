@@ -1,0 +1,78 @@
+package dev.local.az100control
+
+enum class NoiseMode(val label: String) {
+    ANC("Noise cancelling"),
+    AMBIENT("Ambient"),
+    OFF("Off"),
+}
+
+enum class SoundMode(val label: String, val group: Int, val slot: Int?) {
+    FLAT("Flat", 0, null),
+    CUSTOM1("Custom 1", 3, 1),
+    CUSTOM2("Custom 2", 10, 2),
+    CUSTOM3("Custom 3", 11, 3),
+}
+
+data class PeqBand(
+    val type: Int = 2,
+    val freq: Double = 1000.0,
+    val gain: Double = 0.0,
+    val q: Double = 1.4,
+)
+
+data class FotaState(
+    val running: Boolean = false,
+    val phase: String = "",
+    val progress: Float = 0f,
+    val error: String? = null,
+    val completed: Boolean = false,
+)
+
+data class UiState(
+    val connecting: Boolean = false,
+    val connected: Boolean = false,
+    val error: String? = null,
+    val model: String = "EAH-AZ100",
+    val versionLeft: String = "",
+    val versionRight: String = "",
+    val batteryLeft: Int = -1,
+    val batteryRight: Int = -1,
+    val caseBattery: Int = -1,
+    val noiseMode: NoiseMode = NoiseMode.ANC,
+    val ambientLevel: Int = 50,
+    val noiseLevel: Int = 100,
+    val adaptiveAnc: Boolean = true,
+    val soundMode: SoundMode = SoundMode.FLAT,
+    val bands: List<PeqBand> = defaultBands(),
+    val masterGain: Double = -7.5,
+    val multipoint: Boolean = false,
+    val autoPowerOff: Int = 30,
+    val wearingDetection: Boolean = true,
+    val ledEnabled: Boolean = true,
+    val safeMaxVolume: Int = 70,
+    val leAudio: Boolean = false,
+    val a2dpOption: Int = 0x11,
+    val busy: Boolean = false,
+    val message: String? = null,
+    val fota: FotaState = FotaState(),
+)
+
+fun defaultBands(): List<PeqBand> = listOf(
+    PeqBand(3, 60.0, 0.0, 0.7),
+    PeqBand(2, 120.0, 0.0, 1.4),
+    PeqBand(2, 250.0, 0.0, 1.4),
+    PeqBand(2, 500.0, 0.0, 1.4),
+    PeqBand(2, 1000.0, 0.0, 1.4),
+    PeqBand(2, 2000.0, 0.0, 1.4),
+    PeqBand(2, 4000.0, 0.0, 1.4),
+    PeqBand(2, 8000.0, 0.0, 1.4),
+    PeqBand(2, 12000.0, 0.0, 1.4),
+    PeqBand(4, 16000.0, 0.0, 0.7),
+)
+
+fun bandTypeName(type: Int): String = when (type) {
+    2 -> "Peaking"
+    3 -> "Low shelf"
+    4 -> "High shelf"
+    else -> "Peaking"
+}

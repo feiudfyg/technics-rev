@@ -31,16 +31,33 @@ The stock firmware and NVDM recovery images are described in
 reject any MOVER_INFO target in the partition-table/bootloader ranges
 `0x0..0x13000` or `0x08000000..0x08013000`.
 
-## Current status (2026-11-30)
+## Android controller app
 
-The AZ100 test unit was sent for warranty service after the app-only LHDC
-image failed to boot. No device is currently available for hardware tests.
-The test image is quarantined; do not flash it. The stock recovery kit,
-protocol tools, EQ tools and reverse-engineering notes remain valid.
+The `android/` project is a personal Material 3 controller for the EAH-AZ100.
+It includes the RACE/PANA controls, 10-band parametric EQ through the bundled
+PEQ JNI library, and an Updates tab that downloads the official stock 1.030
+firmware and Japanese voice-guidance package from Panasonic's server. Each
+download is checked against its expected size, CRC32 and SHA-256 hashes before
+the TWS FOTA transfer starts.
+
+The FOTA implementation is a Kotlin port of the hardware-tested
+`tools/win_ota.py` flow. The 1.030 firmware path was validated on hardware; the
+voice package uses the same Airoha FOTA container and has not been separately
+flashed. Build instructions and the ignored credential configuration are in
+`android/README.md`.
+
+## Current status (2026-12-08)
+
+The AZ100 test unit was returned from warranty service and is on stock
+firmware. The app-only LHDC image remains quarantined; do not flash it. The
+stock recovery kit, protocol tools, EQ tools and reverse-engineering notes
+remain valid.
 
 ## Layout
 
 ```text
+android/                    Material 3 EAH-AZ100 controller app
+  README.md                 build, credentials and official-update notes
 docs/                       reverse-engineering and protocol notes
   protocol.md               RACE framing, FOTA state machine, TWS flow
   firmware.md               metadata server, download and verification

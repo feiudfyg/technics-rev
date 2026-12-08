@@ -1,0 +1,44 @@
+package dev.local.az100control
+
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+
+private val LightColors = lightColorScheme(
+    primary = Color(0xFF005AC1),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD8E2FF),
+    onPrimaryContainer = Color(0xFF001A41),
+    secondary = Color(0xFF565E71),
+    secondaryContainer = Color(0xFFDAE2F9),
+    surface = Color(0xFFF8FAFD),
+    surfaceVariant = Color(0xFFE1E2EC),
+)
+
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFFADC6FF),
+    onPrimary = Color(0xFF002E69),
+    primaryContainer = Color(0xFF004494),
+    onPrimaryContainer = Color(0xFFD8E2FF),
+    secondary = Color(0xFFBEC6DC),
+    secondaryContainer = Color(0xFF3E4759),
+)
+
+@Composable
+fun Az100Theme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        if (dark) DarkColors else LightColors
+    }
+    MaterialTheme(colorScheme = colors, content = content)
+}

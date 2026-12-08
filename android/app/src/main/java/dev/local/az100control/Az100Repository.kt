@@ -1,0 +1,448 @@
+package dev.local.az100control
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
+
+class Az100Repository(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val parser = RaceParser()
+    private val pending = ConcurrentHashMap<Int, CompletableDeferred<RaceFrame>>()
+    private val requestMutex = Mutex()
+    private var transport: SppTransport? = null
+    private var bluetoothDevice: BluetoothDevice? = null
+    private var readerJob: Job? = null
+
+    val state = kotlinx.coroutines.flow.MutableStateFlow(UiState())
+
+    fun connect() {
+        if (state.value.connecting || state.value.connected) return
+        scope.launch {
+            state.value = state.value.copy(connecting = true, error = null, message = null)
+            try {
+                val device = findDevice() ?: error(
+                    "Pair EAH-AZ100 in Android Bluetooth settings first"
+                )
+                val newTransport = SppTransport(device)
+                newTransport.connect()
+                bluetoothDevice = device
+                transport = newTransport
+                parser.reset()
+                state.value = state.value.copy(
+                    connected = true,
+                    connecting = false,
+                    model = device.name ?: "EAH-AZ100",
+                )
+                readerJob = scope.launch { readLoop(newTransport) }
+                refresh()
+                enforceFixedSettings()
+            } catch (t: Throwable) {
+                runCatching { transport?.close() }
+                transport = null
+                state.value = state.value.copy(
+                    connected = false,
+                    connecting = false,
+                    error = t.message ?: "Unable to connect",
+                )
+            }
+        }
+    }
+
+    fun disconnect() {
+        readerJob?.cancel()
+        readerJob = null
+        runCatching { transport?.close() }
+        transport = null
+        state.value = state.value.copy(connected = false, connecting = false)
+    }
+
+    fun close() {
+        disconnect()
+        scope.cancel()
+    }
+
+    fun setDraftBands(bands: List<PeqBand>) {
+        state.value = state.value.copy(bands = bands)
+    }
+
+    fun setDraftMasterGain(gain: Double) {
+        state.value = state.value.copy(masterGain = gain)
+    }
+
+    fun clearMessages() {
+        state.value = state.value.copy(message = null, error = null)
+    }
+
+    private suspend fun readLoop(t: SppTransport) {
+        try {
+            val input = t.input
+            val buffer = ByteArray(8192)
+            while (scope.isActive) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                parser.feed(buffer.copyOf(count)).forEach { frame ->
+                    pending.remove(frame.id)?.complete(frame)
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            pending.values.forEach { it.completeExceptionally(IllegalStateException("SPP disconnected")) }
+            pending.clear()
+            if (transport === t) {
+                transport = null
+                state.value = state.value.copy(connected = false, connecting = false)
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun findDevice(): BluetoothDevice? {
+        val manager = context.getSystemService(BluetoothManager::class.java)
+        val adapter = manager?.adapter ?: return null
+        if (!adapter.isEnabled) error("Bluetooth is turned off")
+        val bonded = adapter.bondedDevices
+        return bonded.firstOrNull { it.name?.contains("EAH-AZ100", true) == true }
+            ?: bonded.firstOrNull { it.name?.contains("Technics", true) == true }
+            ?: bonded.singleOrNull()
+    }
+
+    internal suspend fun request(
+        id: Int,
+        payload: ByteArray = ByteArray(0),
+        timeoutMillis: Long = 6000,
+    ): RaceFrame = requestMutex.withLock {
+        val t = transport ?: error("Headset is not connected")
+        val deferred = CompletableDeferred<RaceFrame>()
+        pending[id] = deferred
+        try {
+            t.output.write(raceFrame(id, payload))
+            t.output.flush()
+            withTimeout(timeoutMillis) { deferred.await() }
+        } finally {
+            pending.remove(id)
+        }
+    }
+
+    private suspend fun refresh() {
+        state.value = state.value.copy(busy = true)
+        try {
+            val leftVersion = readVersion(0)
+            val rightVersion = readVersion(1)
+            val leftBattery = readBattery(0)
+            val rightBattery = readBattery(1)
+            val outside = panaGet(10)
+            val adaptive = panaGet(103)?.firstOrNull()?.toInt()?.and(0xff) == 1
+            val multi = panaGet(50)?.firstOrNull()?.toInt()?.and(0xff) == 1
+            val auto = panaGet(6)
+            val wearing = panaGet(35)?.firstOrNull()?.toInt()?.and(0xff) != 0
+            val led = panaGet(19)?.firstOrNull()?.toInt()?.and(0xff) != 0
+            val safe = panaGet(92)?.firstOrNull()?.toInt()?.and(0xff) ?: 70
+            val le = panaGet(89)?.firstOrNull()?.toInt()?.and(0xff) == 1
+            val a2dp = panaGet(16)?.firstOrNull()?.toInt()?.and(0xff) ?: 0x11
+            val caseBattery = panaGet(64)?.firstOrNull()?.toInt()?.and(0xff) ?: -1
+            val group = readPeqGroup()
+            val sound = SoundMode.entries.firstOrNull { it.group == group } ?: SoundMode.FLAT
+            val mode = when (outside?.firstOrNull()?.toInt()?.and(0xff)) {
+                1 -> NoiseMode.ANC
+                2 -> NoiseMode.AMBIENT
+                0 -> NoiseMode.OFF
+                else -> state.value.noiseMode
+            }
+            val noiseLevel = outside?.getOrNull(1)?.toInt()?.and(0xff) ?: state.value.noiseLevel
+            val ambientLevel = outside?.getOrNull(2)?.toInt()?.and(0xff) ?: state.value.ambientLevel
+            state.value = state.value.copy(
+                versionLeft = leftVersion,
+                versionRight = rightVersion,
+                batteryLeft = leftBattery,
+                batteryRight = rightBattery,
+                caseBattery = caseBattery,
+                noiseMode = mode,
+                noiseLevel = noiseLevel,
+                ambientLevel = ambientLevel,
+                adaptiveAnc = adaptive,
+                soundMode = sound,
+                multipoint = multi,
+                autoPowerOff = auto?.parseAutoPowerOff() ?: state.value.autoPowerOff,
+                wearingDetection = wearing,
+                ledEnabled = led,
+                safeMaxVolume = safe,
+                leAudio = le,
+                a2dpOption = a2dp,
+                bands = if (sound.slot != null) loadBands(sound.slot) else state.value.bands,
+            )
+        } finally {
+            state.value = state.value.copy(busy = false)
+        }
+    }
+
+    private suspend fun readBattery(role: Int): Int = runCatching {
+        val frame = request(Race.GET_BATTERY, byteArrayOf(role.toByte()))
+        frame.data.getOrNull(1)?.toInt()?.and(0xff) ?: -1
+    }.getOrDefault(-1)
+
+    private suspend fun readVersion(role: Int): String = runCatching {
+        val frame = request(Race.GET_VERSION, byteArrayOf(role.toByte()))
+        val length = frame.data.getOrNull(1)?.toInt()?.and(0xff) ?: 0
+        frame.data.copyOfRange(2, (2 + length).coerceAtMost(frame.data.size))
+            .toString(Charsets.US_ASCII).trimEnd('\u0000')
+    }.getOrDefault("")
+
+    private suspend fun panaGet(id: Int): ByteArray? = runCatching {
+        request(id).data
+    }.getOrNull()
+
+    private suspend fun panaSet(id: Int, payload: ByteArray) {
+        request(id, payload)
+    }
+
+    private suspend fun readPeqGroup(): Int = runCatching {
+        val data = request(Race.PEQ_GET_GROUP, byteArrayOf(0, 0)).data
+        data.getOrNull(2)?.toInt()?.and(0xff) ?: data.lastOrNull()?.toInt()?.and(0xff) ?: 0
+    }.getOrDefault(0)
+
+    private suspend fun setPeqGroup(group: Int) {
+        request(Race.PEQ_SET_GROUP, byteArrayOf(0, 0, group.toByte()))
+        state.value = state.value.copy(
+            soundMode = SoundMode.entries.firstOrNull { it.group == group } ?: SoundMode.FLAT
+        )
+    }
+
+    internal suspend fun sendNoWait(id: Int, payload: ByteArray = ByteArray(0)) {
+        val t = transport ?: error("Headset is not connected")
+        requestMutex.withLock {
+            t.output.write(raceFrame(id, payload))
+            t.output.flush()
+        }
+    }
+
+    internal suspend fun reconnectForFota() {
+        val device = bluetoothDevice ?: error("No paired headset")
+        runCatching { transport?.close() }
+        transport = null
+        readerJob?.cancel()
+        readerJob = null
+        delay(2500)
+        val next = SppTransport(device)
+        next.connect()
+        transport = next
+        parser.reset()
+        readerJob = scope.launch { readLoop(next) }
+        state.value = state.value.copy(connected = true, connecting = false)
+    }
+
+    suspend fun selectSoundMode(mode: SoundMode) {
+        runCatching {
+            mode.slot?.let { slot ->
+                val loaded = loadBands(slot)
+                if (loaded.isNotEmpty()) state.value = state.value.copy(bands = loaded)
+            }
+            setPeqGroup(mode.group)
+            state.value = state.value.copy(soundMode = mode, message = mode.label)
+        }.onFailure { state.value = state.value.copy(error = it.message) }
+    }
+
+    suspend fun setNoiseMode(mode: NoiseMode) = runCatching {
+        val payload = byteArrayOf(
+            when (mode) {
+                NoiseMode.ANC -> 1
+                NoiseMode.AMBIENT -> 2
+                NoiseMode.OFF -> 0
+            }.toByte(),
+            state.value.noiseLevel.toByte(),
+            state.value.ambientLevel.toByte(),
+        )
+        panaSet(11, payload)
+        state.value = state.value.copy(noiseMode = mode)
+    }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
+
+    suspend fun setAmbientLevel(level: Int) = runCatching {
+        val clamped = level.coerceIn(0, 100)
+        panaSet(
+            11,
+            byteArrayOf(
+                (if (state.value.noiseMode == NoiseMode.ANC) 1 else 2).toByte(),
+                state.value.noiseLevel.toByte(),
+                clamped.toByte(),
+            ),
+        )
+        state.value = state.value.copy(ambientLevel = clamped)
+    }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
+
+    suspend fun setAdaptiveAnc(enabled: Boolean) = runCatching {
+        panaSet(104, byteArrayOf((if (enabled) 1 else 0).toByte()))
+        state.value = state.value.copy(adaptiveAnc = enabled)
+    }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
+
+    suspend fun setMultipoint(enabled: Boolean) = runCatching {
+        panaSet(51, byteArrayOf((if (enabled) 1 else 0).toByte()))
+        state.value = state.value.copy(multipoint = enabled)
+    }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
+
+    suspend fun setAutoPowerOff(minutes: Int) = runCatching {
+        val value = minutes.coerceIn(0, 60)
+        panaSet(7, byteArrayOf((if (value == 0) 0 else 1).toByte(), value.toByte()))
+        state.value = state.value.copy(autoPowerOff = value)
+    }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
+
+    suspend fun setWearingDetection(enabled: Boolean) = runCatching {
+        panaSet(36, byteArrayOf((if (enabled) 1 else 0).toByte(), 0, 0))
+        state.value = state.value.copy(wearingDetection = enabled)
+    }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
+
+    suspend fun setLed(enabled: Boolean) = runCatching {
+        panaSet(20, byteArrayOf((if (enabled) 1 else 0).toByte()))
+        state.value = state.value.copy(ledEnabled = enabled)
+    }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
+
+    suspend fun setSafeMaxVolume(value: Int) = runCatching {
+        val clamped = value.coerceIn(20, 100)
+        panaSet(93, byteArrayOf(clamped.toByte()))
+        state.value = state.value.copy(safeMaxVolume = clamped)
+    }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
+
+    suspend fun setConnectionMode(mode: ConnectionMode) = runCatching {
+        state.value = state.value.copy(busy = true)
+        when (mode) {
+            ConnectionMode.AAC -> {
+                panaSet(90, byteArrayOf(0))
+                panaSet(17, byteArrayOf(0x01))
+                state.value = state.value.copy(leAudio = false, a2dpOption = 0x01)
+            }
+            ConnectionMode.LDAC -> {
+                panaSet(90, byteArrayOf(0))
+                panaSet(17, byteArrayOf(0x10))
+                state.value = state.value.copy(leAudio = false, a2dpOption = 0x10)
+            }
+            ConnectionMode.LE_AUDIO -> {
+                panaSet(90, byteArrayOf(1))
+                state.value = state.value.copy(leAudio = true)
+            }
+        }
+        state.value = state.value.copy(
+            busy = false,
+            message = "Connection mode updated; Android may reconnect the audio link",
+        )
+    }.onFailure {
+        state.value = state.value.copy(busy = false, error = it.message)
+    }.let { }
+
+    suspend fun applyRealtime(bands: List<PeqBand>, masterGain: Double) = runCatching {
+        state.value = state.value.copy(busy = true)
+        val payload = PeqEngine.generatePayload(bands, masterGain)
+        request(Race.PEQ_REALTIME, payload, 12000)
+        state.value = state.value.copy(
+            bands = bands,
+            masterGain = masterGain,
+            busy = false,
+            message = "Realtime EQ applied",
+        )
+    }.onFailure {
+        state.value = state.value.copy(busy = false, error = it.message)
+    }.let { }
+
+    suspend fun saveCustom(slot: Int, bands: List<PeqBand>, masterGain: Double) = runCatching {
+        state.value = state.value.copy(busy = true)
+        val coefKey = 0xE42B + slot
+        val uiKey = 0xEEFF + slot
+        val oldCoef = nvRead(coefKey)
+        val oldUi = nvRead(uiKey)
+        val realtime = PeqEngine.generatePayload(bands, masterGain)
+        val coef = PeqEngine.persistencePayload(realtime)
+        val ui = PeqEngine.buildUiData(bands)
+        nvWrite(coefKey, coef)
+        nvWrite(uiKey, ui)
+        if (!nvRead(coefKey).contentEquals(coef) || !nvRead(uiKey).contentEquals(ui)) {
+            nvWrite(coefKey, oldCoef)
+            nvWrite(uiKey, oldUi)
+            error("Slot verification failed; previous slot restored")
+        }
+        val mode = SoundMode.entries.first { it.slot == slot }
+        setPeqGroup(mode.group)
+        state.value = state.value.copy(
+            bands = bands,
+            masterGain = masterGain,
+            soundMode = mode,
+            busy = false,
+            message = "Saved to ${mode.label}",
+        )
+    }.onFailure {
+        state.value = state.value.copy(busy = false, error = it.message)
+    }.let { }
+
+    suspend fun resetToFlat() = selectSoundMode(SoundMode.FLAT)
+
+    private suspend fun nvRead(key: Int): ByteArray = runCatching {
+        val frame = request(
+            Race.NVDM_READ,
+            byteArrayOf((key and 0xff).toByte(), ((key ushr 8) and 0xff).toByte(), 0xE8.toByte(), 0x03.toByte()),
+        )
+        val length = frame.payload.let {
+            if (it.size < 2) 0 else (it[0].toInt() and 0xff) or ((it[1].toInt() and 0xff) shl 8)
+        }
+        frame.payload.copyOfRange(2, (2 + length).coerceAtMost(frame.payload.size))
+    }.getOrDefault(ByteArray(0))
+
+    private suspend fun nvWrite(key: Int, value: ByteArray) {
+        val payload = byteArrayOf(
+            (key and 0xff).toByte(),
+            ((key ushr 8) and 0xff).toByte(),
+        ) + value
+        val frame = request(Race.NVDM_WRITE, payload, 10000)
+        check(frame.status == null || frame.status == 0) {
+            "NVDM write 0x${key.toString(16)} failed"
+        }
+    }
+
+    private suspend fun loadBands(slot: Int): List<PeqBand> = runCatching {
+        PeqEngine.parseUiData(nvRead(0xEEFF + slot))
+    }.getOrDefault(emptyList())
+
+    private suspend fun enforceFixedSettings() {
+        runCatching {
+            if (panaGet(4)?.firstOrNull()?.toInt()?.and(0xff) != 0) {
+                panaSet(5, byteArrayOf(0))
+            }
+            if (panaGet(8)?.firstOrNull()?.toInt()?.and(0xff) != 0xff) {
+                panaSet(9, byteArrayOf(0xff.toByte()))
+            }
+            if (panaGet(23)?.firstOrNull()?.toInt()?.and(0xff) != 0) {
+                panaSet(24, byteArrayOf(0))
+            }
+            if (panaGet(99)?.firstOrNull()?.toInt()?.and(0xff) != 0) {
+                panaSet(100, byteArrayOf(0))
+            }
+        }
+    }
+
+    private fun ByteArray.parseAutoPowerOff(): Int {
+        if (isEmpty()) return 30
+        if (size >= 2) {
+            val minutes = this[1].toInt() and 0xff
+            if (minutes in listOf(5, 10, 30, 60)) return minutes
+        }
+        val value = this[0].toInt() and 0xff
+        return if (value in listOf(5, 10, 30, 60)) value else 30
+    }
+}
+
+enum class ConnectionMode(val label: String) {
+    AAC("AAC"),
+    LDAC("LDAC"),
+    LE_AUDIO("LE Audio"),
+}
