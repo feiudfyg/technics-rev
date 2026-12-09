@@ -41,3 +41,15 @@ verify, role-switch if needed, commit, and reconnect.
 
 Both earbuds must be above 70%. Do not disconnect or leave the app during a
 transfer. A failed transfer can leave the headset unusable.
+
+## LE Audio / LC3
+
+The connection chips can request LC3. On the OnePlus Ace 5 this requires the
+Vector/LSPosed module described in `../docs/leaudio-oneplus.md`. The app writes
+PANA `LE_AUDIO` first, waits for the headset to restart its audio mode, then
+broadcasts to `com.android.bluetooth`; the module brings up the LE Audio
+policy. The module also bonds and auto-confirms the peer earbud so both ears
+play LC3 and Android shows a single device entry. While LC3 is active the
+classic SPP link is unavailable, so settings and EQ cannot be read or written.
+Select LDAC/AAC/SBC again (or use the module's broadcast) to return to classic
+audio and reconnect the app.

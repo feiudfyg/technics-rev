@@ -166,7 +166,7 @@ private fun AppContent(viewModel: MainViewModel) {
                 actions = {
                     if (state.connected) {
                         TextButton(onClick = viewModel::disconnect) { Text("Disconnect") }
-                    } else {
+                    } else if (!state.leAudio) {
                         TextButton(onClick = viewModel::connect) { Text("Connect") }
                     }
                 },
@@ -243,12 +243,15 @@ private fun ConnectionCard(state: UiState, viewModel: MainViewModel) {
                 Text(state.model, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
                 AssistChip(
-                    onClick = { if (!state.connected) viewModel.connect() },
+                    onClick = {
+                        if (!state.connected && !state.leAudio) viewModel.connect()
+                    },
                     label = {
                         Text(
                             when {
                                 state.connecting -> "Connecting"
                                 state.connected -> "Connected"
+                                state.leAudio -> "LE Audio (LC3)"
                                 else -> "Disconnected"
                             }
                         )
@@ -258,6 +261,11 @@ private fun ConnectionCard(state: UiState, viewModel: MainViewModel) {
             if (state.connected) {
                 Text(
                     "L: ${state.versionLeft.ifBlank { "—" }}   R: ${state.versionRight.ifBlank { "—" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else if (state.leAudio) {
+                Text(
+                    "LC3 is active. SPP is unavailable in LE Audio; choose LDAC, AAC or SBC to return to classic mode.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             } else {
@@ -385,8 +393,9 @@ private fun SoundCard(state: UiState, viewModel: MainViewModel) {
 @Composable
 private fun LinkCard(state: UiState, viewModel: MainViewModel) {
     val current = when {
-        state.leAudio -> ConnectionMode.LE_AUDIO
+        state.leAudio -> ConnectionMode.LC3
         state.a2dpOption and 0x10 != 0 -> ConnectionMode.LDAC
+        state.a2dpOption == 0 -> ConnectionMode.SBC
         else -> ConnectionMode.AAC
     }
     Card(Modifier.fillMaxWidth()) {
@@ -402,8 +411,7 @@ private fun LinkCard(state: UiState, viewModel: MainViewModel) {
                 }
             }
             Text(
-                "The phone chooses the final A2DP codec. LE Audio also depends on system " +
-                    "support and may reconnect the link.",
+                "The phone chooses the final A2DP codec. LC3 uses LE Audio and may reconnect the link.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

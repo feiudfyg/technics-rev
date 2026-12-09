@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.util.Log
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -270,6 +271,12 @@ class Az100Repository(private val context: Context) {
         request(id, payload)
     }
 
+    private suspend fun leaveLeAudioMode(): Boolean {
+        if (runCatching { panaSet(90, byteArrayOf(0)) }.isSuccess) return true
+        val device = bluetoothDevice ?: findDevice() ?: return false
+        return GattPana.setPana(context, device.address, 90, byteArrayOf(0))
+    }
+
     private suspend fun readPeqGroup(): Int = runCatching {
         val data = request(Race.PEQ_GET_GROUP, byteArrayOf(0, 0)).data
         data.getOrNull(2)?.toInt()?.and(0xff) ?: data.lastOrNull()?.toInt()?.and(0xff) ?: 0
@@ -375,28 +382,61 @@ class Az100Repository(private val context: Context) {
         state.value = state.value.copy(safeMaxVolume = clamped)
     }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
 
+    private fun sendLeAudioControl(enabled: Boolean, repair: Boolean = false) {
+        runCatching {
+            context.sendBroadcast(
+                Intent("dev.local.az100control.LE_AUDIO")
+                    .setPackage("com.android.bluetooth")
+                    .putExtra("enabled", enabled)
+                    .putExtra("repair", repair),
+            )
+            Log.i("AZ100Control", "LE_AUDIO control enabled=$enabled repair=$repair")
+        }.onFailure {
+            Log.w("AZ100Control", "LE_AUDIO control failed: ${it.message}")
+        }
+    }
+
     suspend fun setConnectionMode(mode: ConnectionMode) = runCatching {
         state.value = state.value.copy(busy = true)
         when (mode) {
+            ConnectionMode.LC3 -> {
+                panaSet(90, byteArrayOf(1))
+                state.value = state.value.copy(leAudio = true)
+                delay(6000)
+                sendLeAudioControl(true, repair = true)
+            }
             ConnectionMode.AAC -> {
-                panaSet(90, byteArrayOf(0))
-                panaSet(17, byteArrayOf(0x01))
+                leaveLeAudioMode()
+                runCatching { panaSet(17, byteArrayOf(0x01)) }
+                delay(6000)
+                sendLeAudioControl(false, repair = true)
                 state.value = state.value.copy(leAudio = false, a2dpOption = 0x01)
             }
             ConnectionMode.LDAC -> {
-                panaSet(90, byteArrayOf(0))
-                panaSet(17, byteArrayOf(0x10))
-                state.value = state.value.copy(leAudio = false, a2dpOption = 0x10)
+                leaveLeAudioMode()
+                runCatching { panaSet(17, byteArrayOf(0x11)) }
+                delay(6000)
+                sendLeAudioControl(false, repair = true)
+                state.value = state.value.copy(leAudio = false, a2dpOption = 0x11)
             }
-            ConnectionMode.LE_AUDIO -> {
-                panaSet(90, byteArrayOf(1))
-                state.value = state.value.copy(leAudio = true)
+            ConnectionMode.SBC -> {
+                leaveLeAudioMode()
+                runCatching { panaSet(17, byteArrayOf(0x00)) }
+                delay(6000)
+                sendLeAudioControl(false, repair = true)
+                state.value = state.value.copy(leAudio = false, a2dpOption = 0x00)
             }
         }
         state.value = state.value.copy(
             busy = false,
             message = "Connection mode updated; Android may reconnect the audio link",
         )
+        if (!state.value.leAudio) {
+            scope.launch {
+                delay(25_000)
+                if (!state.value.connected && !state.value.connecting) connect()
+            }
+        }
     }.onFailure {
         state.value = state.value.copy(busy = false, error = it.message)
     }.let { }
@@ -504,5 +544,6 @@ class Az100Repository(private val context: Context) {
 enum class ConnectionMode(val label: String) {
     AAC("AAC"),
     LDAC("LDAC"),
-    LE_AUDIO("LE Audio"),
+    SBC("SBC"),
+    LC3("LC3"),
 }

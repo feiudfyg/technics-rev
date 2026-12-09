@@ -2,6 +2,10 @@
 
 Date: 2026-11-23
 
+> Current status (2026-12-09): the same module package now also enables LE
+> Audio/LC3. See `docs/leaudio-oneplus.md`. The replacement test unit is
+> `BC:3E:0B:35:AD:61` on stock 1.040; the LHDC MAC below is historical.
+
 Hardware:
 
 - Technics EAH-AZ100, firmware `JNZ1ZD 1.030`, MAC `BC:3E:0B:20:46:3C`

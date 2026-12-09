@@ -255,8 +255,10 @@ needed.
 
 ### G. Codec options: `A2DP_OPTION` (already enabled)
 
-Current value `0x11` already means AAC (1) + LDAC (16). `aptX` bits are 2/4/8,
-but this model/firmware does not currently advertise aptX. Adding bits is
+Current value `0x11` is LDAC priority (AAC + LDAC); this is the value that
+keeps LDAC selectable. `0x00` forces SBC. Writing `0x10` alone made the phone
+fall back to SBC on hardware, so it is not a usable LDAC-only setting. `aptX`
+bits are 2/4/8, but this model/firmware does not advertise aptX; adding bits is
 unlikely to enable a codec that is not licensed/implemented.
 
 ### H. Assistant, key mapping, noise reduction, video buffer

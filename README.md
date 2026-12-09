@@ -18,6 +18,11 @@ A full 8 MiB flash dump is cached locally. The customer settings are stored in
 NVDM and exposed through PANA RACE commands; volume cap, multipoint and LE
 Audio writes have been tested and reverted. See `docs/az100-modding.md`.
 
+LE Audio is supported by the OnePlus Ace 5 hardware and ColorOS Bluetooth
+stack, but the vendor gates the per-device UUID and connection policy. The
+Vector/LSPosed module now adds the vendor interop entry and brings up a
+working LC3 link with the EAH-AZ100. See `docs/leaudio-oneplus.md`.
+
 Phone-side LHDC work is in progress. A Vector/LSPosed module patches the native
 `oplus_btif_lhdc_codec_is_supported` gate in `com.android.bluetooth` and makes
 the phone initialize LHDC V3/V5. The headset's `0xC1` SET_CONFIG rejection is
@@ -46,12 +51,14 @@ voice package uses the same Airoha FOTA container and has not been separately
 flashed. Build instructions and the ignored credential configuration are in
 `android/README.md`.
 
-## Current status (2026-12-08)
+## Current status (2026-12-09)
 
-The AZ100 test unit was returned from warranty service and is on stock
-firmware. The app-only LHDC image remains quarantined; do not flash it. The
-stock recovery kit, protocol tools, EQ tools and reverse-engineering notes
-remain valid.
+The AZ100 test unit was returned from warranty service and is on stock 1.040
+firmware. LE Audio/LC3 is active on the OnePlus Ace 5 through the LSPosed
+module, with stereo playback and automatic re-pairing verified. Android shows
+the headset battery in both LDAC and LC3. The app-only LHDC image remains
+quarantined; do not flash it. The stock recovery kit, protocol tools, EQ tools
+and reverse-engineering notes remain valid.
 
 ## Layout
 
@@ -71,6 +78,7 @@ docs/                       reverse-engineering and protocol notes
   lhdc-binary-patch.md      AZ100 stock-firmware LHDC patch plan
   a2dp-lhdc-analysis.md     stock A2DP codec path and LHDC findings
   lhdc-phone-hook.md        Vector/LSPosed phone hook and current blocker
+  leaudio-oneplus.md        OnePlus LE Audio support and LSPosed enablement
   postmortem-az100-lhdc-flash.md
                             failed app-only LHDC test image and lessons
   recovery.md               stock firmware, flash dump and NVDM recovery kit
@@ -83,7 +91,7 @@ tools/
   recovery_check.py         verify stock firmware and local recovery images
   race_proto.py             RACE framing, IDs, CRC8
   win_ota.py                Windows RFCOMM query/update PoC
-  lsposed_lhdc/             Vector/LSPosed native LHDC gate patch
+  lsposed_lhdc/             Vector/LSPosed LHDC + LE Audio gate patch
   peq_gen.py                RACE PEQ payload generator (libnative-peq.so)
   peq_emu.py                AArch64 PEQ library emulator
   win_eq.py                 Windows custom-EQ sender / NVDM slot tool
