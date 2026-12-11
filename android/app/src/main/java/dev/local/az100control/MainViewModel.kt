@@ -38,8 +38,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setWearingDetection(enabled: Boolean) =
         launch { repository.setWearingDetection(enabled) }
 
-    fun setLed(enabled: Boolean) = launch { repository.setLed(enabled) }
-
     fun setSafeMaxVolume(value: Int) = launch { repository.setSafeMaxVolume(value) }
 
     fun setConnectionMode(mode: ConnectionMode) = launch { repository.setConnectionMode(mode) }

@@ -772,7 +772,6 @@ private fun SettingsScreen(
                 SettingSwitch("Wearing detection", state.wearingDetection) {
                     viewModel.setWearingDetection(it)
                 }
-                SettingSwitch("LED", state.ledEnabled) { viewModel.setLed(it) }
                 Divider(Modifier.padding(vertical = 6.dp))
                 AutoPowerOffPicker(state.autoPowerOff) { viewModel.setAutoPowerOff(it) }
                 Row(

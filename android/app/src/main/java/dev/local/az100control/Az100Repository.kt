@@ -277,7 +277,6 @@ class Az100Repository(private val context: Context) {
             val multi = panaGet(50)?.firstOrNull()?.toInt()?.and(0xff) == 1
             val auto = panaGet(6)
             val wearing = panaGet(35)?.firstOrNull()?.toInt()?.and(0xff) != 0
-            val led = panaGet(19)?.firstOrNull()?.toInt()?.and(0xff) != 0
             val safe = panaGet(92)?.firstOrNull()?.toInt()?.and(0xff) ?: 70
             val le = panaGet(89)?.firstOrNull()?.toInt()?.and(0xff) == 1
             val a2dp = panaGet(16)?.firstOrNull()?.toInt()?.and(0xff) ?: 0x11
@@ -310,7 +309,6 @@ class Az100Repository(private val context: Context) {
                 multipoint = multi,
                 autoPowerOff = auto?.parseAutoPowerOff() ?: state.value.autoPowerOff,
                 wearingDetection = wearing,
-                ledEnabled = led,
                 safeMaxVolume = safe,
                 leAudio = le,
                 a2dpOption = a2dp,
@@ -476,11 +474,6 @@ class Az100Repository(private val context: Context) {
     suspend fun setWearingDetection(enabled: Boolean) = runCatching {
         panaSet(36, byteArrayOf((if (enabled) 1 else 0).toByte(), 0, 0))
         state.value = state.value.copy(wearingDetection = enabled)
-    }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
-
-    suspend fun setLed(enabled: Boolean) = runCatching {
-        panaSet(20, byteArrayOf((if (enabled) 1 else 0).toByte()))
-        state.value = state.value.copy(ledEnabled = enabled)
     }.onFailure { state.value = state.value.copy(error = it.message) }.let { }
 
     suspend fun setSafeMaxVolume(value: Int) = runCatching {

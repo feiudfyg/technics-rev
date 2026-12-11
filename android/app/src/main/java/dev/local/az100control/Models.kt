@@ -56,7 +56,6 @@ data class UiState(
     val multipoint: Boolean = false,
     val autoPowerOff: Int = 30,
     val wearingDetection: Boolean = true,
-    val ledEnabled: Boolean = true,
     val safeMaxVolume: Int = 70,
     val leAudio: Boolean = false,
     val a2dpOption: Int = 0x11,
