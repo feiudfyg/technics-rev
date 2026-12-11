@@ -125,8 +125,7 @@ private fun PermissionGate(viewModel: MainViewModel) {
             Text("Bluetooth access is required", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Pair EAH-AZ100 in Android Bluetooth settings, then allow access here. " +
-                    "The app only talks to the already-paired headset.",
+                "Pair EAH-AZ100 in Android Bluetooth settings first.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(20.dp))
@@ -227,7 +226,7 @@ private fun HomeScreen(state: UiState, viewModel: MainViewModel) {
 @Composable
 private fun Firmware103Note() {
     Text(
-        "1.030-only: real-time custom EQ Apply. Saved slots work on 1.040 too.",
+        "Apply needs 1.030. Saved slots work on 1.040.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -253,7 +252,8 @@ private fun ConnectionCard(state: UiState, viewModel: MainViewModel) {
                                 state.connected -> "Connected"
                                 state.leAudio -> "LC3 · Connect"
                                 else -> "Disconnected"
-                            }
+                            },
+                            maxLines = 1,
                         )
                     },
                 )
@@ -265,14 +265,12 @@ private fun ConnectionCard(state: UiState, viewModel: MainViewModel) {
                 )
             } else if (state.leAudio) {
                 Text(
-                    "LC3 is active. SPP can take a few seconds to return after re-pairing; " +
-                        "tap Connect to reopen app controls. Choose LDAC, AAC or SBC to return " +
-                        "to classic audio.",
+                    "LC3 is active. Tap Connect to reopen app controls, or choose a classic codec.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             } else {
                 Text(
-                    "Pair the headset in system Bluetooth first. This app never adds a new device.",
+                    "Pair the headset in system Bluetooth first.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -380,13 +378,8 @@ private fun SoundCard(state: UiState, viewModel: MainViewModel) {
                     )
                 }
             }
-            Text(
-                "Original plus three editable parametric 10-band profiles. " +
-                    "Edit them on the Sound tab.",
-                style = MaterialTheme.typography.bodySmall,
-            )
             OutlinedButton(onClick = { viewModel.selectTab(1) }) {
-                Text("Edit custom EQ")
+                Text("Edit custom EQ", maxLines = 1)
             }
         }
     }
@@ -409,13 +402,12 @@ private fun LinkCard(state: UiState, viewModel: MainViewModel) {
                         selected = current == mode,
                         enabled = !state.busy,
                         onClick = { viewModel.setConnectionMode(mode) },
-                        label = { Text(mode.label) },
+                        label = { Text(mode.label, maxLines = 1) },
                     )
                 }
             }
             Text(
-                "The phone chooses the final A2DP codec. LC3 uses LE Audio, re-pairs the headset, " +
-                    "and briefly drops the app link.",
+                "LC3 re-pairs the headset and briefly disconnects the app.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -460,8 +452,7 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
                     }
                 }
                 Text(
-                    "10 bands, each with frequency, gain, Q and filter type. " +
-                        "Apply is volatile; Save writes the selected custom slot.",
+                    "Apply is temporary; Save writes C$slot.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 NumberField("Master gain (dB)", state.masterGain, -24.0, 6.0) {
@@ -474,7 +465,7 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Harman target presets", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "10-band theoretical fits with -7.5 dB preamp. Writes and selects the slot.",
+                        "10-band fits · -7.5 dB preamp.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -484,14 +475,14 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
                             },
                             enabled = state.connected && !state.busy,
                             modifier = Modifier.weight(1f),
-                        ) { Text("ANC off · C2") }
+                        ) { Text("ANC off · C2", maxLines = 1) }
                         OutlinedButton(
                             onClick = {
                                 viewModel.saveCustom(3, HarmanPresets.ancOn, HarmanPresets.MASTER_GAIN)
                             },
                             enabled = state.connected && !state.busy,
                             modifier = Modifier.weight(1f),
-                        ) { Text("ANC on · C3") }
+                        ) { Text("ANC on · C3", maxLines = 1) }
                     }
                 }
             }
@@ -517,12 +508,14 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
                 Button(
                     onClick = { viewModel.applyRealtime(state.bands, state.masterGain) },
                     enabled = state.connected && !state.busy && realtimeAvailable,
-                ) { Text("Apply") }
+                ) { Text("Apply", maxLines = 1) }
                 Button(
                     onClick = { viewModel.saveCustom(slot, state.bands, state.masterGain) },
                     enabled = state.connected && !state.busy,
-                ) { Text("Save C$slot") }
-                OutlinedButton(onClick = viewModel::resetToOriginal) { Text("Original") }
+                ) { Text("Save C$slot", maxLines = 1) }
+                OutlinedButton(onClick = viewModel::resetToOriginal) {
+                    Text("Original", maxLines = 1)
+                }
             }
         }
     }
@@ -633,7 +626,7 @@ private fun updateActionLabel(packageInfo: UpdatePackage, state: UiState): Strin
             if (both104) "Reinstall 1.040" else "Upgrade to 1.040"
         UpdateKind.FIRMWARE_103 ->
             if (both103) "Reinstall 1.030" else "Downgrade to 1.030"
-        UpdateKind.VOICE_JA -> "Download & flash voice"
+        UpdateKind.VOICE_JA -> "Flash voice"
     }
 }
 
@@ -651,11 +644,11 @@ private fun UpdatesScreen(state: UiState, viewModel: MainViewModel) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Official updates", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Downloads come from Panasonic's update server and are checked against the published size, CRC32 and SHA-256.",
+                        "Panasonic packages, verified before flashing.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        "Keep both earbuds out of the case, above 70%, and close other Bluetooth audio apps. Do not disconnect during the transfer.",
+                        "Out of case, above 70%. Keep connected.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -674,23 +667,19 @@ private fun UpdatesScreen(state: UiState, viewModel: MainViewModel) {
                     Text(
                         when (packageInfo.kind) {
                             UpdateKind.FIRMWARE_104 ->
-                                "1.040 adds stronger security. Real-time custom EQ Apply is 1.030-only; saved slots still work."
+                                "Security update; real-time Apply needs 1.030."
                             UpdateKind.FIRMWARE_103 ->
-                                "1.030-only: real-time custom EQ Apply. Saved slots work on 1.040 as well."
+                                "10-band EQ; saved slots also work on 1.040."
                             UpdateKind.VOICE_JA ->
-                                "Japanese voice-guidance package for EAH-AZ100."
+                                "Adds Japanese prompts."
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        "${packageInfo.size / 1024} KiB · ${packageInfo.fileSha256.take(12)}…",
-                        style = MaterialTheme.typography.bodySmall,
                     )
                     Button(
                         onClick = { pending = packageInfo },
                         enabled = state.connected && !busy,
                     ) {
-                        Text(updateActionLabel(packageInfo, state))
+                        Text(updateActionLabel(packageInfo, state), maxLines = 1)
                     }
                 }
             }
@@ -733,8 +722,7 @@ private fun UpdatesScreen(state: UiState, viewModel: MainViewModel) {
             },
             text = {
                 Text(
-                    "This writes the official package to the headset and then commits it. " +
-                        "A failed or interrupted transfer can leave the headset unusable. Continue only if both earbuds are above 70%."
+                    "This writes and commits the official package. Interruption can make the headset unusable. Both earbuds must be above 70%."
                 )
             },
             confirmButton = {
@@ -768,14 +756,12 @@ private fun SettingsScreen(
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Headset", style = MaterialTheme.typography.titleMedium)
-                Text("${state.model} · ${state.versionLeft.ifBlank { "—" }}")
                 Text(
-                    "Battery L ${state.batteryLeft.coerceAtLeast(0)}% · " +
-                        "R ${state.batteryRight.coerceAtLeast(0)}%",
-                    style = MaterialTheme.typography.bodySmall,
+                    "${state.model} · ${state.versionLeft.ifBlank { "—" }}",
+                    style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedButton(onClick = openBluetoothSettings) {
-                    Text("Open system Bluetooth settings")
+                    Text("System Bluetooth settings", maxLines = 1)
                 }
             }
         }
@@ -788,22 +774,13 @@ private fun SettingsScreen(
                 }
                 SettingSwitch("LED", state.ledEnabled) { viewModel.setLed(it) }
                 Divider(Modifier.padding(vertical = 6.dp))
-                Text("Auto power off", style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(0, 5, 10, 30, 60).forEach { minutes ->
-                        FilterChip(
-                            selected = state.autoPowerOff == minutes,
-                            onClick = { viewModel.setAutoPowerOff(minutes) },
-                            label = { Text(if (minutes == 0) "Never" else "${minutes}m") },
-                        )
-                    }
-                }
+                AutoPowerOffPicker(state.autoPowerOff) { viewModel.setAutoPowerOff(it) }
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Safe maximum volume", style = MaterialTheme.typography.bodyMedium)
+                    Text("Safe max volume", style = MaterialTheme.typography.bodyMedium)
                     Text("${safeVolume.roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
                 }
                 androidx.compose.material3.Slider(
@@ -814,14 +791,34 @@ private fun SettingsScreen(
                 )
             }
         }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Fixed behaviour", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Japanese voice prompts. Touch customisation, voice assistant and " +
-                        "spatial audio are kept off.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+    }
+}
+
+@Composable
+private fun AutoPowerOffPicker(current: Int, onChange: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val options = listOf(0 to "Never", 5 to "5 minutes", 10 to "10 minutes", 30 to "30 minutes", 60 to "1 hour")
+    val label = options.firstOrNull { it.first == current }?.second ?: "Never"
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Auto power off", style = MaterialTheme.typography.bodyMedium)
+        Box {
+            TextButton(onClick = { expanded = true }) {
+                Text("$label ▾", maxLines = 1)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEach { (minutes, text) ->
+                    DropdownMenuItem(
+                        text = { Text(text) },
+                        onClick = {
+                            expanded = false
+                            onChange(minutes)
+                        },
+                    )
+                }
             }
         }
     }
