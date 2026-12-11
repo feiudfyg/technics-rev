@@ -1,12 +1,17 @@
 package dev.local.az100control
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.util.Log
+import android.bluetooth.BluetoothLeAudio
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +25,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 class Az100Repository(private val context: Context) {
@@ -62,11 +69,23 @@ class Az100Repository(private val context: Context) {
             } catch (t: Throwable) {
                 runCatching { transport?.close() }
                 transport = null
-                state.value = state.value.copy(
-                    connected = false,
-                    connecting = false,
-                    error = t.message ?: "Unable to connect",
-                )
+                val device = findDevice()
+                if (device != null && isLeAudioConnected(device)) {
+                    bluetoothDevice = device
+                    state.value = state.value.copy(
+                        connected = false,
+                        connecting = false,
+                        leAudio = true,
+                        error = null,
+                        message = "LC3 is active; SPP may need a moment. Tap Connect to retry.",
+                    )
+                } else {
+                    state.value = state.value.copy(
+                        connected = false,
+                        connecting = false,
+                        error = t.message ?: "Unable to connect",
+                    )
+                }
             }
         }
     }
@@ -135,6 +154,93 @@ class Az100Repository(private val context: Context) {
         return bonded.firstOrNull { it.name?.contains("EAH-AZ100", true) == true }
             ?: bonded.firstOrNull { it.name?.contains("Technics", true) == true }
             ?: bonded.singleOrNull()
+    }
+
+    private fun targetDevice(): BluetoothDevice? = bluetoothDevice ?: findDevice()
+
+    private fun isLeAudioConnected(device: BluetoothDevice): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return false
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            ?: return false
+        val ready = CountDownLatch(1)
+        var proxy: BluetoothLeAudio? = null
+        adapter.getProfileProxy(
+            context,
+            object : BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(profile: Int, service: BluetoothProfile) {
+                    proxy = service as? BluetoothLeAudio
+                    ready.countDown()
+                }
+
+                override fun onServiceDisconnected(profile: Int) {
+                    ready.countDown()
+                }
+            },
+            BluetoothProfile.LE_AUDIO,
+        )
+        if (!ready.await(2, TimeUnit.SECONDS)) return false
+        val leAudio = proxy ?: return false
+        return try {
+            leAudio.getConnectionState(device) == BluetoothProfile.STATE_CONNECTED
+        } finally {
+            runCatching { adapter.closeProfileProxy(BluetoothProfile.LE_AUDIO, leAudio) }
+        }
+    }
+
+    private fun isA2dpConnected(device: BluetoothDevice): Boolean {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            ?: return false
+        val ready = CountDownLatch(1)
+        var proxy: BluetoothA2dp? = null
+        adapter.getProfileProxy(
+            context,
+            object : BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(profile: Int, service: BluetoothProfile) {
+                    proxy = service as? BluetoothA2dp
+                    ready.countDown()
+                }
+
+                override fun onServiceDisconnected(profile: Int) {
+                    ready.countDown()
+                }
+            },
+            BluetoothProfile.A2DP,
+        )
+        if (!ready.await(2, TimeUnit.SECONDS)) return false
+        val a2dp = proxy ?: return false
+        return try {
+            a2dp.getConnectionState(device) == BluetoothProfile.STATE_CONNECTED
+        } finally {
+            runCatching { adapter.closeProfileProxy(BluetoothProfile.A2DP, a2dp) }
+        }
+    }
+
+    private suspend fun waitFor(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return true
+            delay(1000)
+        }
+        return condition()
+    }
+
+    private suspend fun ensureSppConnected(timeoutMs: Long): Boolean {
+        if (state.value.connected) return true
+        if (!state.value.connecting) connect()
+        return waitFor(timeoutMs) { state.value.connected }
+    }
+
+    private suspend fun requestLeAudio(enabled: Boolean): Boolean {
+        val device = targetDevice() ?: return false
+        if (runCatching { panaSet(90, byteArrayOf(if (enabled) 1 else 0)) }.isSuccess) {
+            return true
+        }
+        return GattPana.setPana(
+            context,
+            device.address,
+            90,
+            byteArrayOf(if (enabled) 1 else 0),
+        )
     }
 
     internal suspend fun request(
@@ -271,10 +377,11 @@ class Az100Repository(private val context: Context) {
         request(id, payload)
     }
 
-    private suspend fun leaveLeAudioMode(): Boolean {
-        if (runCatching { panaSet(90, byteArrayOf(0)) }.isSuccess) return true
-        val device = bluetoothDevice ?: findDevice() ?: return false
-        return GattPana.setPana(context, device.address, 90, byteArrayOf(0))
+    private fun codecOption(mode: ConnectionMode): Byte = when (mode) {
+        ConnectionMode.AAC -> 0x01
+        ConnectionMode.LDAC -> 0x11
+        ConnectionMode.SBC -> 0x00
+        ConnectionMode.LC3 -> error("LC3 is not an A2DP option")
     }
 
     private suspend fun readPeqGroup(): Int = runCatching {
@@ -397,46 +504,113 @@ class Az100Repository(private val context: Context) {
     }
 
     suspend fun setConnectionMode(mode: ConnectionMode) = runCatching {
-        state.value = state.value.copy(busy = true)
-        when (mode) {
-            ConnectionMode.LC3 -> {
-                panaSet(90, byteArrayOf(1))
-                state.value = state.value.copy(leAudio = true)
-                delay(6000)
-                sendLeAudioControl(true, repair = true)
+        if (state.value.busy) return@runCatching
+        val device = targetDevice() ?: error("No paired headset")
+        val currentlyLeAudio = isLeAudioConnected(device) ||
+            (state.value.leAudio && !state.value.connected)
+        state.value = state.value.copy(
+            busy = true,
+            error = null,
+            message = "Switching to ${mode.label}...",
+        )
+        if (mode == ConnectionMode.LC3) {
+            if (currentlyLeAudio) {
+                val connected = ensureSppConnected(10_000)
+                state.value = state.value.copy(
+                    connected = state.value.connected,
+                    busy = false,
+                    leAudio = true,
+                    error = null,
+                    message = if (connected) "LC3 active" else "Already using LC3",
+                )
+                return@runCatching
             }
-            ConnectionMode.AAC -> {
-                leaveLeAudioMode()
-                runCatching { panaSet(17, byteArrayOf(0x01)) }
-                delay(6000)
-                sendLeAudioControl(false, repair = true)
-                state.value = state.value.copy(leAudio = false, a2dpOption = 0x01)
+            if (!requestLeAudio(true)) {
+                error("Could not request LC3; connect to the headset once in classic mode first")
             }
-            ConnectionMode.LDAC -> {
-                leaveLeAudioMode()
-                runCatching { panaSet(17, byteArrayOf(0x11)) }
-                delay(6000)
-                sendLeAudioControl(false, repair = true)
-                state.value = state.value.copy(leAudio = false, a2dpOption = 0x11)
+            delay(6000)
+            sendLeAudioControl(true, repair = true)
+            if (!waitFor(60_000) { isLeAudioConnected(device) }) {
+                error(
+                    "LC3 re-pairing did not complete. Open Bluetooth settings, pair " +
+                        "EAH-AZ100 again, then retry."
+                )
             }
-            ConnectionMode.SBC -> {
-                leaveLeAudioMode()
-                runCatching { panaSet(17, byteArrayOf(0x00)) }
-                delay(6000)
-                sendLeAudioControl(false, repair = true)
-                state.value = state.value.copy(leAudio = false, a2dpOption = 0x00)
-            }
+            val connected = ensureSppConnected(20_000)
+            state.value = state.value.copy(
+                connected = state.value.connected,
+                connecting = false,
+                leAudio = true,
+                busy = false,
+                error = null,
+                message = if (connected) {
+                    "LC3 active"
+                } else {
+                    "LC3 active; tap Connect to reopen the app link"
+                },
+            )
+            return@runCatching
         }
+
+        val option = codecOption(mode)
+        if (currentlyLeAudio) {
+            val gattSent = GattPana.sendPana(
+                context,
+                device.address,
+                listOf(17 to byteArrayOf(option), 90 to byteArrayOf(0)),
+                20_000,
+            )
+            if (!gattSent) {
+                delay(3000)
+                if (isLeAudioConnected(device) && !runCatching {
+                        panaSet(17, byteArrayOf(option))
+                        panaSet(90, byteArrayOf(0))
+                    }.isSuccess
+                ) {
+                    error("Could not leave LC3; open Bluetooth settings and reconnect EAH-AZ100")
+                }
+            }
+            delay(6000)
+            sendLeAudioControl(false, repair = true)
+            if (!waitFor(60_000) { isA2dpConnected(device) }) {
+                error(
+                    "Classic re-pairing did not complete. Open Bluetooth settings, pair " +
+                        "EAH-AZ100 again, then retry."
+                )
+            }
+            state.value = state.value.copy(
+                leAudio = false,
+                a2dpOption = option.toInt() and 0xff,
+            )
+            val connected = ensureSppConnected(20_000)
+            state.value = state.value.copy(
+                connected = state.value.connected,
+                connecting = false,
+                busy = false,
+                leAudio = false,
+                a2dpOption = option.toInt() and 0xff,
+                error = null,
+                message = if (connected) {
+                    "${mode.label} active"
+                } else {
+                    "${mode.label} active; tap Connect to reopen the app link"
+                },
+            )
+            return@runCatching
+        }
+
+        if (!runCatching { panaSet(17, byteArrayOf(option)) }.isSuccess &&
+            !GattPana.setPana(context, device.address, 17, byteArrayOf(option))
+        ) {
+            error("Could not change codec; connect to the headset first")
+        }
+        delay(2000)
         state.value = state.value.copy(
             busy = false,
-            message = "Connection mode updated; Android may reconnect the audio link",
+            leAudio = false,
+            a2dpOption = option.toInt() and 0xff,
+            message = "${mode.label} requested",
         )
-        if (!state.value.leAudio) {
-            scope.launch {
-                delay(25_000)
-                if (!state.value.connected && !state.value.connecting) connect()
-            }
-        }
     }.onFailure {
         state.value = state.value.copy(busy = false, error = it.message)
     }.let { }

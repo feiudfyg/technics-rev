@@ -46,10 +46,14 @@ transfer. A failed transfer can leave the headset unusable.
 
 The connection chips can request LC3. On the OnePlus Ace 5 this requires the
 Vector/LSPosed module described in `../docs/leaudio-oneplus.md`. The app writes
-PANA `LE_AUDIO` first, waits for the headset to restart its audio mode, then
-broadcasts to `com.android.bluetooth`; the module brings up the LE Audio
-policy. The module also bonds and auto-confirms the peer earbud so both ears
-play LC3 and Android shows a single device entry. While LC3 is active the
-classic SPP link is unavailable, so settings and EQ cannot be read or written.
-Select LDAC/AAC/SBC again (or use the module's broadcast) to return to classic
-audio and reconnect the app.
+PANA `LE_AUDIO` first, sends the repair broadcast to `com.android.bluetooth`,
+then waits for the LE Audio profile to report connected. The module also bonds
+and auto-confirms the peer earbud so both ears play LC3 and Android shows a
+single device entry.
+
+Switching back to LDAC/AAC/SBC sends `A2DP_OPTION` and `LE_AUDIO=0` in one RACE
+GATT session when SPP is already gone, then waits for classic A2DP before
+reconnecting SPP. The app detects redundant LC3 requests and does not re-pair
+again. SPP is temporarily unavailable during either re-pair, but normally
+returns after the new bond; the app retries it automatically and offers
+Connect if it is not back yet.

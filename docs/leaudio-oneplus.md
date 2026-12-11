@@ -168,6 +168,29 @@ Hardware verification on 2026-12-09:
   `LE Audio (LC3)` and tells the user to pick LDAC/AAC/SBC to return; the
   classic buttons still work through the GATT PANA fallback.
 
+## App-side switch state machine
+
+The app no longer relies on fixed delays. `setConnectionMode` checks the
+actual LE Audio/A2DP profile state, ignores a redundant LC3 request, and waits
+for the audio profile to come up before reporting success.
+
+- Classic to LC3: write PANA `LE_AUDIO=1`, send the repair broadcast, wait up
+  to 60 s for `BluetoothLeAudio` to report the main device connected, then try
+  to reopen SPP. This handles the headset's pairing reset without requiring a
+  second tap.
+- LC3 to classic: send PANA `A2DP_OPTION` and `LE_AUDIO=0` in one RACE GATT
+  session, send the classic repair broadcast, wait for A2DP, then reopen SPP.
+  A missing final GATT write callback is tolerated if the headset has already
+  left LE Audio.
+- If SPP is not back yet, the app keeps the LC3 state and offers Connect
+  instead of pretending the switch failed.
+- The module now repairs the discovered `EAH-AZ100` address instead of relying
+  only on the hard-coded test unit address.
+
+2026-12-11 hardware result on the OnePlus Ace 5: LC3 -> LDAC and LDAC -> LC3
+both completed with automatic SPP reconnection; no manual pairing or Connect
+tap was needed. The temporary SPP loss during re-pairing is expected.
+
 ## Build and install
 
 ```
@@ -184,9 +207,11 @@ stale APK path after reinstall, update only that module's `apk_path` in
 
 ## Behavior and caveats
 
-- LE Audio and classic A2DP/HFP are mutually exclusive for this headset. While
-  LE Audio is active, SPP is not available; the AZ100 Control app uses the
-  RACE GATT service for the `LE_AUDIO=0` command when leaving LC3.
+- LE Audio and classic A2DP/HFP are mutually exclusive for this headset. SPP
+  is normally unavailable while the link is being rebuilt. After the new LC3
+  or classic bond settles, SPP can reconnect; the app now retries it
+  automatically. The RACE GATT service remains the fallback for the
+  `LE_AUDIO=0` command when SPP is absent.
 - Android's system battery percentage in classic mode comes from HFP, not from
   the Bluetooth BAS profile: the AZ100 does not advertise the Battery UUID in
   classic mode, and `BatteryService` logs `Remote does not have Battery UUID`.

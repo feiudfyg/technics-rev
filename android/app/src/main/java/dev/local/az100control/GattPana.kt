@@ -14,6 +14,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @SuppressLint("MissingPermission")
 object GattPana {
@@ -28,13 +29,27 @@ object GattPana {
         id: Int,
         payload: ByteArray,
         timeoutMs: Long = 12000,
+    ): Boolean = sendPana(
+        context,
+        address,
+        listOf(id to payload),
+        timeoutMs,
+    )
+
+    fun sendPana(
+        context: Context,
+        address: String,
+        commands: List<Pair<Int, ByteArray>>,
+        timeoutMs: Long = 20000,
     ): Boolean {
+        if (commands.isEmpty()) return true
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
             ?: return false
         if (!adapter.isEnabled) return false
         val device = adapter.getRemoteDevice(address)
         val done = CountDownLatch(1)
         val written = AtomicBoolean(false)
+        val nextIndex = AtomicInteger(0)
         var txCharacteristic: BluetoothGattCharacteristic? = null
 
         val callback = object : BluetoothGattCallback() {
@@ -69,7 +84,7 @@ object GattPana {
                     descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                     gatt.writeDescriptor(descriptor)
                 } else {
-                    writeFrame(gatt, tx, id, payload, done, written)
+                    writeNext(gatt, tx, commands, nextIndex, done, written)
                 }
             }
 
@@ -82,7 +97,7 @@ object GattPana {
                 if (tx == null) {
                     done.countDown()
                 } else {
-                    writeFrame(gatt, tx, id, payload, done, written)
+                    writeNext(gatt, tx, commands, nextIndex, done, written)
                 }
             }
 
@@ -91,8 +106,16 @@ object GattPana {
                 characteristic: BluetoothGattCharacteristic,
                 status: Int,
             ) {
-                written.set(status == BluetoothGatt.GATT_SUCCESS)
-                done.countDown()
+                if (status != BluetoothGatt.GATT_SUCCESS || characteristic.uuid != TX) {
+                    done.countDown()
+                    return
+                }
+                val tx = txCharacteristic
+                if (tx == null) {
+                    done.countDown()
+                } else {
+                    writeNext(gatt, tx, commands, nextIndex, done, written)
+                }
             }
         }
 
@@ -102,7 +125,7 @@ object GattPana {
             val completed = done.await(timeoutMs, TimeUnit.MILLISECONDS)
             Log.i(
                 "AZ100Control",
-                "GATT PANA $id completed=$completed written=${written.get()}",
+                "GATT PANA commands=${commands.size} completed=$completed written=${written.get()}",
             )
             written.get()
         } catch (t: Throwable) {
@@ -114,17 +137,23 @@ object GattPana {
         }
     }
 
-    private fun writeFrame(
+    private fun writeNext(
         gatt: BluetoothGatt,
         tx: BluetoothGattCharacteristic,
-        id: Int,
-        payload: ByteArray,
+        commands: List<Pair<Int, ByteArray>>,
+        nextIndex: AtomicInteger,
         done: CountDownLatch,
         written: AtomicBoolean,
     ) {
-        val frame = raceFrame(id, payload)
+        val index = nextIndex.getAndIncrement()
+        if (index >= commands.size) {
+            written.set(true)
+            done.countDown()
+            return
+        }
+        val (id, payload) = commands[index]
         tx.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        tx.value = frame
+        tx.value = raceFrame(id, payload)
         if (!gatt.writeCharacteristic(tx)) {
             done.countDown()
         }

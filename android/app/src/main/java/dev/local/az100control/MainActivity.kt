@@ -166,7 +166,7 @@ private fun AppContent(viewModel: MainViewModel) {
                 actions = {
                     if (state.connected) {
                         TextButton(onClick = viewModel::disconnect) { Text("Disconnect") }
-                    } else if (!state.leAudio) {
+                    } else {
                         TextButton(onClick = viewModel::connect) { Text("Connect") }
                     }
                 },
@@ -244,14 +244,14 @@ private fun ConnectionCard(state: UiState, viewModel: MainViewModel) {
                 Spacer(Modifier.weight(1f))
                 AssistChip(
                     onClick = {
-                        if (!state.connected && !state.leAudio) viewModel.connect()
+                        if (!state.connected) viewModel.connect()
                     },
                     label = {
                         Text(
                             when {
                                 state.connecting -> "Connecting"
                                 state.connected -> "Connected"
-                                state.leAudio -> "LE Audio (LC3)"
+                                state.leAudio -> "LC3 · Connect"
                                 else -> "Disconnected"
                             }
                         )
@@ -265,7 +265,9 @@ private fun ConnectionCard(state: UiState, viewModel: MainViewModel) {
                 )
             } else if (state.leAudio) {
                 Text(
-                    "LC3 is active. SPP is unavailable in LE Audio; choose LDAC, AAC or SBC to return to classic mode.",
+                    "LC3 is active. SPP can take a few seconds to return after re-pairing; " +
+                        "tap Connect to reopen app controls. Choose LDAC, AAC or SBC to return " +
+                        "to classic audio.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             } else {
@@ -405,13 +407,15 @@ private fun LinkCard(state: UiState, viewModel: MainViewModel) {
                 ConnectionMode.entries.forEach { mode ->
                     FilterChip(
                         selected = current == mode,
+                        enabled = !state.busy,
                         onClick = { viewModel.setConnectionMode(mode) },
                         label = { Text(mode.label) },
                     )
                 }
             }
             Text(
-                "The phone chooses the final A2DP codec. LC3 uses LE Audio and may reconnect the link.",
+                "The phone chooses the final A2DP codec. LC3 uses LE Audio, re-pairs the headset, " +
+                    "and briefly drops the app link.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

@@ -252,12 +252,15 @@ public final class LhdcHook implements IXposedHookLoadPackage {
         sRepairing = true;
         sPeerAddress = null;
         sRepairAddresses.clear();
-        sRepairAddresses.add(ADDRESS);
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        BluetoothDevice existing = adapter == null ? null : findTargetDevice(adapter);
+        final String mainAddress = existing == null ? ADDRESS : existing.getAddress();
+        sRepairAddresses.add(mainAddress);
         sRepairAddresses.add(LEGACY_ADDRESS);
         sMetadataMarked.clear();
         if (!leAudio) disableLeAudio(cl);
         forgetAllBonds();
-        Log.i(TAG, "repair started, leAudio=" + leAudio);
+        Log.i(TAG, "repair started, leAudio=" + leAudio + " main=" + mainAddress);
         Thread thread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -265,7 +268,7 @@ public final class LhdcHook implements IXposedHookLoadPackage {
                     Thread.sleep(2500);
                     BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
                     if (adapter == null) return;
-                    BluetoothDevice main = adapter.getRemoteDevice(ADDRESS);
+                    BluetoothDevice main = adapter.getRemoteDevice(mainAddress);
                     for (int i = 0; i < 40 && sRepairing; i++) {
                         int state = main.getBondState();
                         if (state == BluetoothDevice.BOND_BONDED) break;
@@ -275,7 +278,7 @@ public final class LhdcHook implements IXposedHookLoadPackage {
                                         "createBond", int.class);
                                 create.setAccessible(true);
                                 Object result = create.invoke(main, leAudio ? 2 : 1);
-                                Log.i(TAG, "repair createBond for " + ADDRESS
+                                Log.i(TAG, "repair createBond for " + mainAddress
                                         + " transport=" + (leAudio ? "LE" : "BREDR")
                                         + " -> " + result);
                             } catch (Throwable t) {
