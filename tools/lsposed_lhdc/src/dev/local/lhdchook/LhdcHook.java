@@ -51,6 +51,7 @@ public final class LhdcHook implements IXposedHookLoadPackage {
     private static volatile boolean sLeAudioRequested;
     private static volatile boolean sReceiverRegistered;
     private static volatile String sPeerAddress;
+    private static volatile String sMainAddress = ADDRESS;
     private static volatile boolean sRepairing;
     private static final Set<String> sMetadataMarked = new java.util.HashSet<>();
     private static final Set<String> sRepairAddresses = new java.util.HashSet<>();
@@ -85,6 +86,7 @@ public final class LhdcHook implements IXposedHookLoadPackage {
                 if (adapter != null && adapter.isEnabled()) {
                     BluetoothDevice device = findTargetDevice(adapter);
                     if (device != null) {
+                        sMainAddress = device.getAddress();
                         applyLhdc(device, cl);
                         markEarbudMetadata(cl, device);
                         if (sRepairing) {
@@ -157,11 +159,15 @@ public final class LhdcHook implements IXposedHookLoadPackage {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             BluetoothDevice device = (BluetoothDevice) param.args[0];
-                            if (device == null || !isTarget(device)) return;
+                            if (device == null) return;
                             String address = device.getAddress();
-                            if (sRepairing) sRepairAddresses.add(address);
-                            if (ADDRESS.equalsIgnoreCase(address)
-                                    || LEGACY_ADDRESS.equalsIgnoreCase(address)) return;
+                            if (address == null) return;
+                            boolean main = isMainAddress(address);
+                            if (!main && !isTarget(device) && !isPeerRelated(address)) return;
+                            if (main) {
+                                if (sRepairing) sRepairAddresses.add(address);
+                                return;
+                            }
                             sPeerAddress = address;
                             Log.i(TAG, "peer bond requested: " + address);
                         }
@@ -226,7 +232,7 @@ public final class LhdcHook implements IXposedHookLoadPackage {
                     "getCsipSetCoordinatorService");
             Set<BluetoothDevice> bonded = adapter.getBondedDevices();
             for (BluetoothDevice device : bonded) {
-                if (!isTarget(device)) continue;
+                if (!isTargetOrPeer(device)) continue;
                 if (leAudioService != null) {
                     call(leAudioService, "setConnectionPolicy", device, 0);
                 }
@@ -255,6 +261,7 @@ public final class LhdcHook implements IXposedHookLoadPackage {
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
         BluetoothDevice existing = adapter == null ? null : findTargetDevice(adapter);
         final String mainAddress = existing == null ? ADDRESS : existing.getAddress();
+        sMainAddress = mainAddress;
         sRepairAddresses.add(mainAddress);
         sRepairAddresses.add(LEGACY_ADDRESS);
         sMetadataMarked.clear();
@@ -379,7 +386,7 @@ public final class LhdcHook implements IXposedHookLoadPackage {
             if (service == null) return;
             byte[] type = "oplusEarBuds".getBytes();
             for (BluetoothDevice device : bonded) {
-                if (!isTarget(device)) continue;
+                if (!isTargetOrPeer(device)) continue;
                 String address = device.getAddress();
                 if (!sMetadataMarked.add(address)) continue;
                 try {
@@ -665,15 +672,38 @@ public final class LhdcHook implements IXposedHookLoadPackage {
     private static boolean isTarget(BluetoothDevice device) {
         if (device == null) return false;
         String address = device.getAddress();
-        if (ADDRESS.equalsIgnoreCase(address) || LEGACY_ADDRESS.equalsIgnoreCase(address)) {
-            return true;
-        }
+        if (isMainAddress(address)) return true;
         try {
             String name = device.getName();
             return name != null && name.toUpperCase().contains(TARGET_NAME);
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static boolean isTargetOrPeer(BluetoothDevice device) {
+        if (isTarget(device)) return true;
+        if (device == null) return false;
+        String address = device.getAddress();
+        return sPeerAddress != null && sPeerAddress.equalsIgnoreCase(address);
+    }
+
+    private static boolean isMainAddress(String address) {
+        if (address == null) return false;
+        return ADDRESS.equalsIgnoreCase(address)
+                || LEGACY_ADDRESS.equalsIgnoreCase(address)
+                || (sMainAddress != null && sMainAddress.equalsIgnoreCase(address));
+    }
+
+    private static boolean isPeerRelated(String address) {
+        if (!sLeAudioRequested && !sRepairing) return false;
+        if (address.length() < 15) return false;
+        String main = sMainAddress == null ? ADDRESS : sMainAddress;
+        if (main != null && main.length() >= 15 && address.regionMatches(0, main, 0, 15)) {
+            return true;
+        }
+        return address.regionMatches(0, ADDRESS, 0, 15)
+                || address.regionMatches(0, LEGACY_ADDRESS, 0, 15);
     }
 
     private static ParcelUuid[] getRemoteUuids(ClassLoader cl, BluetoothDevice device) {
