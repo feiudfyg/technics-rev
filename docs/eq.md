@@ -145,14 +145,21 @@ RACE 2305 reads the current PEQ group index; RACE 2304 selects it:
 
 Mappings observed on the AZ100:
 
-| custom EQ | group index |
-|-----------|------------:|
-| custom 1  | 3           |
-| custom 2  | 10          |
-| custom 3  | 11          |
+| sound mode       | group index | notes |
+|------------------|------------:|-------|
+| Original/Normal  | 0           | original response |
+| Bass enhancer    | 1           | factory built-in |
+| Clear voice      | 2           | factory built-in |
+| Custom 1         | 3           | stored in `E42C`/`EF00` |
+| Bass enhancer 2  | 4           | app label Treble |
+| Clear voice 2    | 5           | app label Dynamic |
+| Super bass       | 9           | factory built-in |
+| Custom 2         | 10          | stored in `E42D`/`EF01` |
+| Custom 3         | 11          | stored in `E42E`/`EF02` |
 
-The original group index on the test device was 3. Setting 11 and reading it
-back succeeded; the original index was restored afterwards.
+Probing 0..15 on firmware 1.040: 0,1,2,3,4,5,9,10,11 read back as accepted;
+6,7,8 fall back to 0; 12..15 clamp to 11. The five factory groups use firmware
+EQ coefficients and are independent of the three writable custom slots.
 
 ## 6. Tooling
 
