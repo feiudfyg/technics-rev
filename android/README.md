@@ -42,6 +42,13 @@ verify, role-switch if needed, commit, and reconnect.
 Both earbuds must be above 70%. Do not disconnect or leave the app during a
 transfer. A failed transfer can leave the headset unusable.
 
+## EQ
+
+C2 is the measured bilateral Harman fit for ANC on; C3 is the measured bilateral
+fit for ANC off. Both use 10 parametric bands with a -7.5 dB preamp. Saving a
+slot writes NVDM on both earbuds (the partner is reached through RACE relay
+3328/3329), verifies both readbacks, then reloads the PEQ group.
+
 ## LE Audio / LC3
 
 The connection chips can request LC3. On the OnePlus Ace 5 this requires the

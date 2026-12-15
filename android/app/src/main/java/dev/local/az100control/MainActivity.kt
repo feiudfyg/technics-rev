@@ -463,26 +463,26 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Harman target presets", style = MaterialTheme.typography.titleSmall)
+                    Text("Built-in EQ presets", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "10-band fits · -7.5 dB preamp.",
+                        "Measured Harman fits · -7.5 dB.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
-                                viewModel.saveCustom(2, HarmanPresets.ancOff, HarmanPresets.MASTER_GAIN)
+                                viewModel.saveCustom(2, HarmanPresets.ancOn, HarmanPresets.MASTER_GAIN)
                             },
                             enabled = state.connected && !state.busy,
                             modifier = Modifier.weight(1f),
-                        ) { Text("ANC off · C2", maxLines = 1) }
+                        ) { Text("ANC on · C2", maxLines = 1) }
                         OutlinedButton(
                             onClick = {
-                                viewModel.saveCustom(3, HarmanPresets.ancOn, HarmanPresets.MASTER_GAIN)
+                                viewModel.saveCustom(3, HarmanPresets.ancOff, HarmanPresets.MASTER_GAIN)
                             },
                             enabled = state.connected && !state.busy,
                             modifier = Modifier.weight(1f),
-                        ) { Text("ANC on · C3", maxLines = 1) }
+                        ) { Text("ANC off · C3", maxLines = 1) }
                     }
                 }
             }
