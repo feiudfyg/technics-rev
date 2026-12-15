@@ -76,6 +76,7 @@ So `coefficient_count = 10 * bands + 3`:
 | 3     | 33           | 66          | 291        |
 | 9     | 93           | 186         | 771        |
 | 10    | 103          | 206         | 851        |
+| 15    | 153          | 306         | 1251       |
 
 The response is a `0x5B` RACE response. Status `0` means the device accepted
 the coefficients. A payload with `rate_count=0` (sometimes used as "bypass")
@@ -108,7 +109,12 @@ u32 rate_header (rate_count + reserved)
 repeat: u16 rate_id, u16 count, u16 coefficients[count]
 ```
 
-9-band value: 764 bytes; 10-band value: 844 bytes.
+9-band value: 764 bytes; 10-band value: 844 bytes; 15-band value: 1244 bytes
+(`44 + 80*N`). The relay command 3329 could not carry a 1244-byte NVDM write
+to the partner earbud (it timed out), while a direct 2561 write worked. For
+blobs larger than 1000 bytes, write the current agent, send RACE 3287 role
+switch + reconnect, write the other side through 2561, then role-switch back.
+Realtime 3587 is sent directly to the agent and accepts 15 bands.
 
 The UI value is what the app shows in the custom-EQ editor:
 
@@ -124,8 +130,8 @@ repeat bands:
   i32 q * 100
 ```
 
-9-band value: 167 bytes; 10-band value: 185 bytes. All integers are
-little-endian.
+9-band value: 167 bytes; 10-band value: 185 bytes; 15-band value: 275 bytes.
+All integers are little-endian.
 
 Generic NVDM access over RACE:
 
@@ -158,11 +164,23 @@ The `0xE402` table maps the factory groups to NVDM coefficient keys:
 The table also contains `0xE414` (7 bands) and `0xE415` (6 bands) at groups
 6/7, but RACE 2304 group 6/7 falls back to 0 on the AZ100; the group 8 entry
 is `0`.
-Factory coefficient values use the same format as custom slots. Write-tested
-on firmware 1.040: replacing `0xE410` and `0xE411` with 844-byte 10-band
-payloads succeeded on both earbuds via 2561/relay 3329, read back identically,
-and groups 1/2 selected successfully. Backup:
-`work/nv_backup_factory_20261215_233704.json`.
+Factory coefficient values use the same format as custom slots. On firmware
+1.040, `0xE410` (group 1, ANC on) and `0xE411` (group 2, ANC off) now hold the
+measured bilateral Harman 15-band fits (1244 bytes each) on both earbuds.
+They are written with direct 2561 writes using role switch 3287 to reach the
+partner (relay 3329 accepted the earlier 844-byte 10-band values but timed out
+on 1244 bytes). Both groups 1 and 2 were selected and verified; the original
+factory 4-band backup is `work/nv_backup_factory_20261215_233704.json`, and the
+pre-15-band backup is `work/nv_backup_factory15_20261216_000730.json`.
+
+15-band fit results (20-12 kHz, LS + 13 peaking + HS, master -7.5 dB):
+- ANC on: fit RMS 0.039 dB / max 0.142 dB; predicted left/right RMS 0.229 /
+  0.232 dB.
+- ANC off: fit RMS 0.030 dB / max 0.106 dB; predicted left/right RMS 0.213 /
+  0.196 dB.
+
+The same 15-band curves are stored in the Android app (`BuiltInPresets.kt`)
+for the read-only response previews.
 `0xE403`..`0xE407` also reference `0xE412`/`0xE413`, so overwriting those two
 affects other audio paths too. Backup all keys before modifying them. Do not
 touch `0xE401`, `0xE402`, calibration keys (`GYRCALIB`, `ACCCALIB`,
@@ -184,8 +202,8 @@ Mappings observed on the AZ100:
 | sound mode       | group index | notes |
 |------------------|------------:|-------|
 | Original/Normal  | 0           | original response |
-| Bass enhancer    | 1           | factory built-in |
-| Clear voice      | 2           | factory built-in |
+| ANC on           | 1           | `0xE410` custom 15-band fit |
+| ANC off          | 2           | `0xE411` custom 15-band fit |
 | Custom 1         | 3           | stored in `E42C`/`EF00` |
 | Bass enhancer 2  | 4           | app label Treble |
 | Clear voice 2    | 5           | app label Dynamic |
