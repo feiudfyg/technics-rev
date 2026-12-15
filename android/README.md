@@ -18,7 +18,12 @@ is git-ignored. Build with the project Gradle wrapper:
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleRelease
 ```
+
+The release APK is at `app\build\outputs\apk\release\app-release.apk`.
+It is minified with R8 and signed with the local debug key so it can update
+over the debug install on the same machine.
 
 The build uses AGP 9.5.3 with built-in Kotlin and compileSdk 37.1
 (`platforms;android-37.1`).
