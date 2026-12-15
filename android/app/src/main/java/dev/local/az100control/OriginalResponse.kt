@@ -7,8 +7,8 @@ internal class OriginalCurve(
     private val coefficients: DoubleArray,
 ) {
     fun dbAt(freq: Double): Double {
-        val clamped = freq.coerceIn(20.0, 20_000.0)
-        val t = (2.0 * ln(clamped / 20.0) / LN_1000 - 1.0).coerceIn(-1.0, 1.0)
+        val clamped = freq.coerceIn(20.0, 16_000.0)
+        val t = (2.0 * ln(clamped / 20.0) / LN_800 - 1.0).coerceIn(-1.0, 1.0)
         var b1 = 0.0
         var b2 = 0.0
         for (index in coefficients.lastIndex downTo 1) {
@@ -20,7 +20,7 @@ internal class OriginalCurve(
     }
 
     private companion object {
-        val LN_1000 = ln(1000.0)
+        val LN_800 = ln(800.0)
     }
 }
 
@@ -39,8 +39,8 @@ internal object OriginalResponse {
     fun load(context: Context): OriginalResponses =
         cached ?: synchronized(this) {
             cached ?: OriginalResponses(
-                readCurve(context, "cheb_red.txt"),
-                readCurve(context, "cheb_orange.txt"),
+                readCurve(context, "cheb_anc_off.txt"),
+                readCurve(context, "cheb_anc_on.txt"),
             ).also { cached = it }
         }
 

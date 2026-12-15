@@ -69,7 +69,7 @@ class Az100Repository(private val context: Context) {
             } catch (t: Throwable) {
                 runCatching { transport?.close() }
                 transport = null
-                val device = findDevice()
+                val device = runCatching { findDevice() }.getOrNull()
                 if (device != null && isLeAudioConnected(device)) {
                     bluetoothDevice = device
                     state.value = state.value.copy(

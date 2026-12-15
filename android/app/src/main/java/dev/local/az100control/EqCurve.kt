@@ -53,13 +53,13 @@ fun EqCurvePreview(
     ancOn: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val eqColor = Color(0xFF1E88E5)
+    val eqColor = Color(0xFFD97706)
     val transformedColor = Color(0xFF2E7D32)
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val zeroColor = MaterialTheme.colorScheme.onSurfaceVariant
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val ancOffColor = Color(0xFFD94B4B)
-    val ancOnColor = Color(0xFFE8902E)
+    val ancOffColor = Color(0xFF17BECF)
+    val ancOnColor = Color(0xFF1F77B4)
     val context = LocalContext.current
     val originalResponses = remember { OriginalResponse.load(context) }
     var showAncOn by remember(ancOn) { mutableStateOf(ancOn) }
@@ -244,7 +244,7 @@ fun EqCurvePreview(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LegendItem(originalColor, "Original · ANC ${if (showAncOn) "on" else "off"} (no EQ)")
+            LegendItem(originalColor, "Measured · ANC ${if (showAncOn) "on" else "off"}")
             LegendItem(eqColor, "EQ")
             LegendItem(transformedColor, "After EQ")
         }
