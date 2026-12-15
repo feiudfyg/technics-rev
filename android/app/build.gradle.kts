@@ -13,9 +13,20 @@ val localProperties = Properties().apply {
 }
 val fotaUser = localProperties.getProperty("TECHNICS_FOTA_USER", "")
 val fotaPassword = localProperties.getProperty("TECHNICS_FOTA_PASS", "")
+val gitHash = runCatching {
+    providers.exec {
+        commandLine("git", "rev-parse", "--short", "HEAD")
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("unknown")
+val gitDirty = runCatching {
+    providers.exec {
+        commandLine("git", "status", "--porcelain")
+    }.standardOutput.asText.get().trim().isNotEmpty()
+}.getOrDefault(false)
+val buildHash = if (gitDirty) "$gitHash-dirty" else gitHash
 
 android {
-    namespace = "dev.local.az100control"
+    namespace = "org.feiudfyg.az100control"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -23,13 +34,14 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.local.az100control"
+        applicationId = "org.feiudfyg.az100control"
         minSdk = 31
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "FOTA_USER", "\"$fotaUser\"")
         buildConfigField("String", "FOTA_PASSWORD", "\"$fotaPassword\"")
+        buildConfigField("String", "BUILD_HASH", "\"$buildHash\"")
     }
 
     buildFeatures {

@@ -1,4 +1,4 @@
-package dev.local.az100control
+package org.feiudfyg.az100control
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme

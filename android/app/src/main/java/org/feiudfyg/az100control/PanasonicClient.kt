@@ -1,4 +1,4 @@
-package dev.local.az100control
+package org.feiudfyg.az100control
 
 import android.content.Context
 import java.io.ByteArrayOutputStream

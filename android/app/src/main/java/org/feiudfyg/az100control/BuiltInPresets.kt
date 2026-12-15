@@ -1,4 +1,4 @@
-package dev.local.az100control
+package org.feiudfyg.az100control
 
 data class BuiltInPreset(
     val bands: List<PeqBand>,

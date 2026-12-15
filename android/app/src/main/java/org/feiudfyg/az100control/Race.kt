@@ -1,4 +1,4 @@
-package dev.local.az100control
+package org.feiudfyg.az100control
 
 object Race {
     const val CHANNEL = 0x05

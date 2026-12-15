@@ -1,4 +1,4 @@
-package dev.local.az100control
+package org.feiudfyg.az100control
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
@@ -515,7 +515,7 @@ class Az100Repository(private val context: Context) {
     private fun sendLeAudioControl(enabled: Boolean, repair: Boolean = false) {
         runCatching {
             context.sendBroadcast(
-                Intent("dev.local.az100control.LE_AUDIO")
+                Intent("org.feiudfyg.az100control.LE_AUDIO")
                     .setPackage("com.android.bluetooth")
                     .putExtra("enabled", enabled)
                     .putExtra("repair", repair),

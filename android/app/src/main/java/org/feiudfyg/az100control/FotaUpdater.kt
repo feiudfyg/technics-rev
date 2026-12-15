@@ -1,4 +1,4 @@
-package dev.local.az100control
+package org.feiudfyg.az100control
 
 import kotlinx.coroutines.delay
 import java.io.File

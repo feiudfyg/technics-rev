@@ -1,4 +1,4 @@
-package dev.local.az100control
+package org.feiudfyg.az100control
 
 enum class NoiseMode(val label: String) {
     ANC("Noise cancelling"),

@@ -1,4 +1,4 @@
-package dev.local.az100control
+package org.feiudfyg.az100control
 
 import android.Manifest
 import android.content.Intent
@@ -398,10 +398,6 @@ private fun LinkCard(state: UiState, viewModel: MainViewModel) {
                     )
                 }
             }
-            Text(
-                "Switches keep pairing; the app reconnects.",
-                style = MaterialTheme.typography.bodySmall,
-            )
         }
     }
 }
@@ -509,17 +505,22 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
                 item { Firmware103Note() }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { viewModel.applyRealtime(state.bands, state.masterGain) },
-                        enabled = state.connected && !state.busy && realtimeAvailable,
-                    ) { Text("Apply", maxLines = 1) }
-                    Button(
-                        onClick = { viewModel.saveCustom(slot, state.bands, state.masterGain) },
-                        enabled = state.connected && !state.busy,
-                    ) { Text("Save C$slot", maxLines = 1) }
-                    OutlinedButton(onClick = viewModel::resetToOriginal) {
-                        Text("Original", maxLines = 1)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.busy) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { viewModel.applyRealtime(state.bands, state.masterGain) },
+                            enabled = state.connected && !state.busy && realtimeAvailable,
+                        ) { Text("Apply", maxLines = 1) }
+                        Button(
+                            onClick = { viewModel.saveCustom(slot, state.bands, state.masterGain) },
+                            enabled = state.connected && !state.busy,
+                        ) { Text("Save C$slot", maxLines = 1) }
+                        OutlinedButton(onClick = viewModel::resetToOriginal) {
+                            Text("Original", maxLines = 1)
+                        }
                     }
                 }
             }
@@ -807,6 +808,22 @@ private fun SettingsScreen(
                     valueRange = 20f..100f,
                 )
             }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                "Build ${BuildConfig.BUILD_HASH}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Author feiudfyg",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
