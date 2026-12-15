@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.BatteryFull
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Download
@@ -258,19 +259,13 @@ private fun ConnectionCard(state: UiState, viewModel: MainViewModel) {
                     },
                 )
             }
-            if (state.connected) {
+            if (!state.connected) {
                 Text(
-                    "L: ${state.versionLeft.ifBlank { "—" }}   R: ${state.versionRight.ifBlank { "—" }}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            } else if (state.leAudio) {
-                Text(
-                    "LC3 is active. Tap Connect to reopen app controls, or choose a classic codec.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            } else {
-                Text(
-                    "Pair the headset in system Bluetooth first.",
+                    if (state.leAudio) {
+                        "LC3 is active. Tap Connect to reopen app controls, or choose a classic codec."
+                    } else {
+                        "Pair the headset in system Bluetooth first."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -369,7 +364,7 @@ private fun SoundCard(state: UiState, viewModel: MainViewModel) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Sound mode", style = MaterialTheme.typography.titleMedium)
-            SoundModeChips(state, viewModel)
+            SoundModePicker(state, viewModel)
             OutlinedButton(onClick = { viewModel.selectTab(1) }) {
                 Text("Edit custom EQ", maxLines = 1)
             }
@@ -403,23 +398,28 @@ private fun LinkCard(state: UiState, viewModel: MainViewModel) {
 }
 
 @Composable
-private fun SoundModeChips(state: UiState, viewModel: MainViewModel) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SoundMode.entries.filter { it.slot == null }.forEach { mode ->
-                FilterChip(
-                    selected = state.soundMode == mode,
-                    onClick = { viewModel.selectSoundMode(mode) },
-                    label = { Text(mode.chipLabel, maxLines = 1) },
-                )
-            }
+private fun SoundModePicker(state: UiState, viewModel: MainViewModel) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Text(state.soundMode.label, modifier = Modifier.weight(1f), maxLines = 1)
+            Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SoundMode.entries.filter { it.slot != null }.forEach { mode ->
-                FilterChip(
-                    selected = state.soundMode == mode,
-                    onClick = { viewModel.selectSoundMode(mode) },
-                    label = { Text(mode.chipLabel, maxLines = 1) },
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            SoundMode.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = { Text(mode.label, maxLines = 1) },
+                    onClick = {
+                        expanded = false
+                        viewModel.selectSoundMode(mode)
+                    },
                 )
             }
         }
@@ -436,7 +436,7 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item { SoundModeChips(state, viewModel) }
+        item { SoundModePicker(state, viewModel) }
         if (slot == null) {
             if (builtIn != null) {
                 item {
@@ -445,17 +445,6 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
                             Text("Response preview", style = MaterialTheme.typography.titleSmall)
                             EqCurvePreview(builtIn.bands, builtIn.ancOn)
                         }
-                    }
-                }
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Custom profiles", style = MaterialTheme.typography.titleMedium)
-                    SoundMode.entries.filter { it.slot != null }.forEach { mode ->
-                        OutlinedButton(
-                            onClick = { viewModel.selectSoundMode(mode) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(mode.label) }
                     }
                 }
             }
@@ -809,22 +798,14 @@ private fun SettingsScreen(
                 )
             }
         }
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                "Build ${BuildConfig.BUILD_HASH}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "Author feiudfyg",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            "Build ${BuildConfig.BUILD_HASH} · Author feiudfyg",
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 1,
+        )
     }
 }
 
