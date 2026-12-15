@@ -565,7 +565,10 @@ class Az100Repository(private val context: Context) {
                 sendLeAudioControl(true, repair = true)
             }
             disconnect()
-            if (!waitFor(60_000) { isLeAudioConnected(device) }) {
+            if (!waitFor(60_000) {
+                    isLeAudioConnected(device) && !isA2dpConnected(device)
+                }
+            ) {
                 error(
                     "LC3 switch did not complete. If pairing is shown, confirm it and retry."
                 )
