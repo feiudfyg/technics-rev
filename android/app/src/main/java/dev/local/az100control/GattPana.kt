@@ -36,6 +36,125 @@ object GattPana {
         timeoutMs,
     )
 
+    fun getPana(
+        context: Context,
+        address: String,
+        id: Int,
+        timeoutMs: Long = 12000,
+    ): Int? {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            ?: return null
+        if (!adapter.isEnabled) return null
+        val device = adapter.getRemoteDevice(address)
+        val done = CountDownLatch(1)
+        val result = AtomicInteger(-1)
+        val parser = RaceParser()
+        var txCharacteristic: BluetoothGattCharacteristic? = null
+
+        fun writeGet(gatt: BluetoothGatt, tx: BluetoothGattCharacteristic) {
+            tx.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            tx.value = raceFrame(id)
+            if (!gatt.writeCharacteristic(tx)) done.countDown()
+        }
+
+        fun handleChanged(
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray?,
+        ) {
+            if (characteristic.uuid != RX || value == null) return
+            parser.feed(value).forEach { frame ->
+                if (frame.id == id && frame.type != Race.CMD && frame.type != Race.CMD_NO_RESPONSE) {
+                    result.set(frame.data.firstOrNull()?.toInt()?.and(0xff) ?: -1)
+                    done.countDown()
+                }
+            }
+        }
+
+        val callback = object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(
+                gatt: BluetoothGatt,
+                status: Int,
+                newState: Int,
+            ) {
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    gatt.discoverServices()
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    done.countDown()
+                }
+            }
+
+            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    done.countDown()
+                    return
+                }
+                val service = gatt.getService(SERVICE)
+                val tx = service?.getCharacteristic(TX)
+                val rx = service?.getCharacteristic(RX)
+                if (tx == null || rx == null) {
+                    done.countDown()
+                    return
+                }
+                txCharacteristic = tx
+                gatt.setCharacteristicNotification(rx, true)
+                val descriptor = rx.getDescriptor(CCCD)
+                if (descriptor != null) {
+                    descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    gatt.writeDescriptor(descriptor)
+                } else {
+                    writeGet(gatt, tx)
+                }
+            }
+
+            override fun onDescriptorWrite(
+                gatt: BluetoothGatt,
+                descriptor: BluetoothGattDescriptor,
+                status: Int,
+            ) {
+                val tx = txCharacteristic
+                if (tx == null) {
+                    done.countDown()
+                } else {
+                    writeGet(gatt, tx)
+                }
+            }
+
+            override fun onCharacteristicChanged(
+                gatt: BluetoothGatt,
+                characteristic: BluetoothGattCharacteristic,
+                value: ByteArray,
+            ) {
+                handleChanged(characteristic, value)
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onCharacteristicChanged(
+                gatt: BluetoothGatt,
+                characteristic: BluetoothGattCharacteristic,
+            ) {
+                handleChanged(characteristic, characteristic.value)
+            }
+        }
+
+        val gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+            ?: return null
+        return try {
+            val completed = done.await(timeoutMs, TimeUnit.MILLISECONDS)
+            val value = result.get()
+            Log.i(
+                "AZ100Control",
+                "GATT PANA GET id=$id completed=$completed value=$value",
+            )
+            if (completed && value >= 0) value else null
+        } catch (t: Throwable) {
+            Log.w("AZ100Control", "GATT PANA GET failed: ${t.message}")
+            null
+        } finally {
+            runCatching { gatt.disconnect() }
+            runCatching { gatt.close() }
+        }
+    }
+
     fun sendPana(
         context: Context,
         address: String,

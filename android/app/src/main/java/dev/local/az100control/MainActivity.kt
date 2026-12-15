@@ -407,7 +407,7 @@ private fun LinkCard(state: UiState, viewModel: MainViewModel) {
                 }
             }
             Text(
-                "LC3 re-pairs the headset and briefly disconnects the app.",
+                "Switches keep pairing; the app reconnects.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

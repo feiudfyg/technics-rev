@@ -15,8 +15,8 @@ On 2026-12-09 the headset negotiated LE Audio and the phone reported:
 - `BtDeviceInfo ... prof=22 ... isLeOutput=true ... codec=AUDIO_FORMAT_LC3`
 - `dumpsys audio`: `ble_headset`, group 1, LC3 codec configuration
 
-The user was not able to listen during the test, so audible stereo output has
-not been confirmed yet. The SIP/audio link itself is active.
+The user confirmed LC3 audio is audible. Later tests with the CSIP peer bond
+confirmed stereo LC3 with two allocated CISes.
 
 The app path was verified separately: tapping `LC3` in AZ100 Control sent the
 control broadcast, the module set the policy and connected, and the phone
@@ -124,72 +124,89 @@ extra: enabled=true|false
 extra: repair=true|false
 ```
 
-`Az100Repository.setConnectionMode()` writes PANA `LE_AUDIO` first, waits for
-the headset to restart its audio mode, and then sends the broadcast with
-`repair=true`. For classic modes it writes `LE_AUDIO=0` and `A2DP_OPTION`,
-then sends `enabled=false, repair=true`; the writes are best-effort because
-the headset may drop SPP during the switch. The module registers the receiver
-after the Bluetooth application context exists.
+The headset persists PANA `LE_AUDIO` (GET 89 / SET 90): `1` allows both
+classic and LE Audio, while `0` is classic-only. Writing SET 90 is what clears
+the headset pairing database; merely enabling or disabling LE Audio on the
+phone while the headset stays in mode `1` does not. The app therefore keeps
+the headset at `LE_AUDIO=1` and switches phone profiles without re-pairing.
 
-Manual test commands:
+`Az100Repository.setConnectionMode()`:
+
+- Reads PANA GET 89 through SPP, or `GattPana.getPana()` over the Airoha RACE
+  GATT service when SPP is unavailable. The GATT service is
+  `5052494D-2DAB-0341-6972-6F6861424C45`, with TX
+  `43484152-2DAB-3241-6972-6F6861424C45` and RX
+  `43484152-2DAB-3141-6972-6F6861424C45`.
+- Classic -> LC3 with GET 89 == 1: sends `enabled=true, repair=false`. No
+  PANA SET 90, no bond removal, no system pairing dialog.
+- Classic -> LC3 with GET 89 != 1: writes SET 90=1 once, waits 6 s, then sends
+  `enabled=true, repair=true`. This is the one-time setup path for a headset
+  still in classic-only mode.
+- LC3 -> classic: writes only PANA `A2DP_OPTION` (17) through SPP or GATT,
+  never SET 90=0, and sends `enabled=false, repair=false`. Both bonds stay
+  intact.
+- Closes any stale SPP socket before waiting for the new profile, then retries
+  SPP reconnect until the link is back.
+
+Manual test commands while the headset is already in mode `1`:
 
 ```
 adb shell am broadcast -a dev.local.az100control.LE_AUDIO \
-  -p com.android.bluetooth --ez enabled true --ez repair true
+  -p com.android.bluetooth --ez enabled true --ez repair false
 adb shell am broadcast -a dev.local.az100control.LE_AUDIO \
-  -p com.android.bluetooth --ez enabled false --ez repair true
+  -p com.android.bluetooth --ez enabled false --ez repair false
 ```
 
-The Technics headset clears its pairing database when entering or leaving
-LC3/LE Audio. This is why the official app tells the user to delete the old
-Android pairing and pair again. The module now automates exactly that manual
-sequence when `repair=true`:
+The `repair=true` path automates the official pairing reset only when PANA
+mode has to change:
 
 1. Remove the main and peer bonds (`AD:61` and `AD:52`).
-2. Wait for the headset to reboot and advertise again.
-3. Create a fresh bond for the main address (`AD:61`) using the LE transport
-   when entering LC3, or BR/EDR when returning to classic.
+2. Wait for the headset to advertise again.
+3. Create a fresh bond for the main address using LE when entering LC3, or
+   BR/EDR when returning to classic.
 4. Auto-confirm the passkey-confirmation dialog for the target device.
-5. Apply LE Audio (and let CSIP create the peer bond), or restore A2DP/HFP.
+5. Apply LE Audio (and let CSIP create/confirm the peer bond), or restore
+   A2DP/HFP and BATTERY policy.
 
-`Az100Repository.leaveLeAudioMode()` uses SPP when it is still connected and
-falls back to the Airoha RACE GATT service when SPP is unavailable in LE Audio.
-The GATT service is `5052494D-2DAB-0341-6972-6F6861424C45`, with TX
-`43484152-2DAB-3241-6972-6F6861424C45` and RX
-`43484152-2DAB-3141-6972-6F6861424C45`.
+The module accepts the peer bond even when its name is not cached yet: its
+`AdapterService.createBond` hook checks whether the new address shares the
+main address prefix (first 15 characters) while LE Audio or repair is active.
 
-Hardware verification on 2026-12-09:
+Hardware verification:
 
-- LC3 -> LDAC: GATT PANA `LE_AUDIO=0` completed; old bonds removed; main bond
-  re-created and auto-confirmed; A2DP came back at LDAC 96 kHz/32-bit.
-- LDAC -> LC3: old bonds removed; main and peer bonds re-created; both earbuds
-  came up as one CSIP group with stereo LC3.
-- The app's SPP link is gone while LC3 is active. The UI now shows
-  `LE Audio (LC3)` and tells the user to pick LDAC/AAC/SBC to return; the
-  classic buttons still work through the GATT PANA fallback.
+- 2026-12-09: the original `repair=true` flow verified both directions,
+  auto-paired the peer, produced stereo LC3 with two CISes, and restored
+  A2DP/HFP plus system battery.
+- 2026-12-11: with headset PANA GET 89 still `1` in classic LDAC mode, the
+  phone-side `repair=false` broadcasts switched LDAC -> LC3 -> LDAC repeatedly
+  without removing either bond or showing a pairing dialog. A missing peer
+  bond is created once by CSIP and auto-confirmed; subsequent switches reuse
+  both bonds.
+- 2026-12-15: updated app/module test on EAH-AZ100 `AD:61` / peer `AD:52`.
+  Tap LC3 read GET 89=1 and logged `no PANA change or repair`; the module
+  captured the uncached peer `AD:52` in `createBond`, auto-confirmed it, and
+  stereo LC3 came up. Tap LDAC wrote `A2DP_OPTION` only, restored classic
+  A2DP, and SPP reconnected automatically. Both bonds remained present.
 
 ## App-side switch state machine
 
-The app no longer relies on fixed delays. `setConnectionMode` checks the
-actual LE Audio/A2DP profile state, ignores a redundant LC3 request, and waits
-for the audio profile to come up before reporting success.
+`setConnectionMode` checks actual Bluetooth profile state instead of fixed
+delays: it ignores a redundant LC3 request, waits up to 60 s for the audio
+profile to come up, and retries SPP reconnection.
 
-- Classic to LC3: write PANA `LE_AUDIO=1`, send the repair broadcast, wait up
-  to 60 s for `BluetoothLeAudio` to report the main device connected, then try
-  to reopen SPP. This handles the headset's pairing reset without requiring a
-  second tap.
-- LC3 to classic: send PANA `A2DP_OPTION` and `LE_AUDIO=0` in one RACE GATT
-  session, send the classic repair broadcast, wait for A2DP, then reopen SPP.
-  A missing final GATT write callback is tolerated if the headset has already
-  left LE Audio.
-- If SPP is not back yet, the app keeps the LC3 state and offers Connect
-  instead of pretending the switch failed.
-- The module now repairs the discovered `EAH-AZ100` address instead of relying
+- Classic to LC3: read GET 89; use `repair=false` if the headset is already in
+  mode `1`, otherwise write SET 90=1 and use `repair=true`. Wait for
+  `BluetoothLeAudio` to report the main device connected, then reopen SPP.
+- LC3 to classic: send `A2DP_OPTION` only, send `enabled=false, repair=false`,
+  wait for A2DP, then reopen SPP.
+- If SPP is not back yet, the app shows Connect; no extra pairing step is
+  required.
+- The module repairs the discovered `EAH-AZ100` address instead of relying
   only on the hard-coded test unit address.
 
-2026-12-11 hardware result on the OnePlus Ace 5: LC3 -> LDAC and LDAC -> LC3
-both completed with automatic SPP reconnection; no manual pairing or Connect
-tap was needed. The temporary SPP loss during re-pairing is expected.
+The earlier `repair=true` tests on 2026-12-09/11 also confirmed automatic SPP
+reconnection and both-ears stereo after re-pairing. The 2026-12-15 change
+removes that per-switch re-pairing from normal use.
 
 ## Build and install
 
@@ -232,12 +249,13 @@ stale APK path after reinstall, update only that module's `apk_path` in
   pair into one entry.
 - The first peer pairing needs the headset to be in LE Audio mode. The module
   auto-confirms the passkey-confirmation request so the 30-second dialog does
-  not time out. This auto-confirmation is limited to devices named
-  `EAH-AZ100`; remove that hook if interactive pairing is preferred.
-- The app switches modes by writing PANA first, then sending the repair
-  broadcast. Re-pairing is required on every switch because the headset clears
-  its pairing info. If an old peer entry remains, it is removed by the repair
-  path before pairing.
+  not time out. This auto-confirmation is limited to the `EAH-AZ100` target
+  and its same-prefix peer address; remove that hook if interactive pairing is
+  preferred.
+- Normal LC3/classic switching keeps headset PANA `LE_AUDIO=1` and reuses the
+  existing bonds. Re-pairing is only needed when SET 90 changes the headset
+  mode, such as the first setup from classic-only mode; the app's one-time
+  repair path automates that case.
 - The native stack logged `LE Audio device is not in Whitelist` during one
   connection attempt even though the link came up. The vendor interop match
   itself returned 1. Treat this as a diagnostic, not a failure.

@@ -232,9 +232,19 @@ class Az100Repository(private val context: Context) {
     }
 
     private suspend fun ensureSppConnected(timeoutMs: Long): Boolean {
-        if (state.value.connected) return true
-        if (!state.value.connecting) connect()
-        return waitFor(timeoutMs) { state.value.connected }
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (true) {
+            if (state.value.connected) return true
+            if (!state.value.connecting) connect()
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if (state.value.connected) return true
+                if (!state.value.connecting) break
+                delay(500)
+            }
+            if (state.value.connected) return true
+            if (SystemClock.elapsedRealtime() >= deadline) return false
+            delay(1000)
+        }
     }
 
     private suspend fun requestLeAudio(enabled: Boolean): Boolean {
@@ -248,6 +258,16 @@ class Az100Repository(private val context: Context) {
             90,
             byteArrayOf(if (enabled) 1 else 0),
         )
+    }
+
+    private suspend fun readLeAudioSetting(device: BluetoothDevice): Int? {
+        val viaSpp = if (state.value.connected) {
+            panaGet(89)?.firstOrNull()?.toInt()?.and(0xff)
+        } else {
+            null
+        }
+        if (viaSpp != null) return viaSpp
+        return GattPana.getPana(context, device.address, 89)
     }
 
     internal suspend fun request(
@@ -525,15 +545,29 @@ class Az100Repository(private val context: Context) {
                 )
                 return@runCatching
             }
-            if (!requestLeAudio(true)) {
-                error("Could not request LC3; connect to the headset once in classic mode first")
+            val leAudioSetting = readLeAudioSetting(device)
+                ?: error("Connect to the headset first")
+            if (leAudioSetting == 1) {
+                Log.i(
+                    "AZ100Control",
+                    "LC3 switch: headset already prioritizes LE Audio; no PANA change or repair",
+                )
+                sendLeAudioControl(true, repair = false)
+            } else {
+                Log.i(
+                    "AZ100Control",
+                    "LC3 setup: headset LE Audio setting $leAudioSetting -> 1; one-time pairing reset",
+                )
+                if (!requestLeAudio(true)) {
+                    error("Could not request LC3; connect to the headset first")
+                }
+                delay(6000)
+                sendLeAudioControl(true, repair = true)
             }
-            delay(6000)
-            sendLeAudioControl(true, repair = true)
+            disconnect()
             if (!waitFor(60_000) { isLeAudioConnected(device) }) {
                 error(
-                    "LC3 re-pairing did not complete. Open Bluetooth settings, pair " +
-                        "EAH-AZ100 again, then retry."
+                    "LC3 switch did not complete. If pairing is shown, confirm it and retry."
                 )
             }
             val connected = ensureSppConnected(20_000)
@@ -554,29 +588,37 @@ class Az100Repository(private val context: Context) {
 
         val option = codecOption(mode)
         if (currentlyLeAudio) {
-            val gattSent = GattPana.sendPana(
-                context,
-                device.address,
-                listOf(17 to byteArrayOf(option), 90 to byteArrayOf(0)),
-                20_000,
+            Log.i(
+                "AZ100Control",
+                "Classic switch: keeping headset LE Audio setting; no bond repair",
             )
-            if (!gattSent) {
+            var written = if (state.value.connected) {
+                runCatching { panaSet(17, byteArrayOf(option)) }.isSuccess
+            } else {
+                false
+            }
+            if (!written) {
+                written = GattPana.sendPana(
+                    context,
+                    device.address,
+                    listOf(17 to byteArrayOf(option)),
+                    20_000,
+                )
+            }
+            if (!written) {
                 delay(3000)
                 if (isLeAudioConnected(device) && !runCatching {
                         panaSet(17, byteArrayOf(option))
-                        panaSet(90, byteArrayOf(0))
                     }.isSuccess
                 ) {
                     error("Could not leave LC3; open Bluetooth settings and reconnect EAH-AZ100")
                 }
             }
-            delay(6000)
-            sendLeAudioControl(false, repair = true)
+            delay(500)
+            sendLeAudioControl(false, repair = false)
+            disconnect()
             if (!waitFor(60_000) { isA2dpConnected(device) }) {
-                error(
-                    "Classic re-pairing did not complete. Open Bluetooth settings, pair " +
-                        "EAH-AZ100 again, then retry."
-                )
+                error("Classic switch did not complete. Reconnect EAH-AZ100 and retry.")
             }
             state.value = state.value.copy(
                 leAudio = false,

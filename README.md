@@ -51,12 +51,14 @@ voice package uses the same Airoha FOTA container and has not been separately
 flashed. Build instructions and the ignored credential configuration are in
 `android/README.md`.
 
-## Current status (2026-12-09)
+## Current status (2026-12-15)
 
 The AZ100 test unit was returned from warranty service and is on stock 1.040
 firmware. LE Audio/LC3 is active on the OnePlus Ace 5 through the LSPosed
-module, with stereo playback and automatic re-pairing verified. Android shows
-the headset battery in both LDAC and LC3. The app-only LHDC image remains
+module, with stereo playback, automatic SPP recovery, and LC3/LDAC switching
+without re-pairing verified; a one-time auto-pairing path remains for a headset
+still in classic-only mode. Android shows the headset battery in both LDAC and
+LC3. The app-only LHDC image remains
 quarantined; do not flash it. The stock recovery kit, protocol tools, EQ tools
 and reverse-engineering notes remain valid.
 

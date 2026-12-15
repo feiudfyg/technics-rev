@@ -226,8 +226,18 @@ SET 90 payload 0x00  -> GET 89 returns 0
 ```
 
 SPP did not return until the earbuds were power-cycled. This is a real LE Audio
-mode switch, not just a flag; expect re-pairing and a LE Audio-capable source.
-Do not enable it if you cannot recover through BLE GATT.
+mode switch, not just a flag; changing SET 90 clears the headset pairing. Do
+not enable it if you cannot recover through BLE GATT.
+
+Follow-up (2026-12-11/15): firmware 1.040 stores this as NVDM key `0xF346`
+(mode `2` -> GET 89 returns `1`). Mode `1` supports both classic and LE Audio;
+the headset still advertises LE Audio UUIDs and exposes RACE GATT while
+connected to a phone over classic LDAC. Keeping PANA at `1` and switching only
+the phone's Bluetooth profile (`LE_AUDIO`/CSIP/A2DP policy) via the LSPosed
+module allows LDAC <-> LC3 without writing SET 90 or re-pairing. The first peer
+pairing is auto-confirmed once; after both bonds exist, switches reuse them.
+The app reads GET 89 and writes SET 90=1 only when the headset is still in
+classic-only mode.
 
 ### D. Spatial audio / head tracking: `SPATIAL_AUDIO` (candidate)
 
