@@ -15,6 +15,8 @@ object Race {
     const val NVDM_WRITE = 2561
     const val PEQ_GET_GROUP = 2305
     const val PEQ_SET_GROUP = 2304
+    const val GET_RELAY_TARGET = 3328
+    const val RELAY = 3329
 }
 
 data class RaceFrame(

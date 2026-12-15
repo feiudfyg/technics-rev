@@ -37,6 +37,8 @@ class Az100Repository(private val context: Context) {
         val expectedType: Int?,
     )
 
+    private data class RelayTarget(val type: Int, val id: Int)
+
     private val pending = ConcurrentHashMap<Int, PendingRequest>()
     private val requestMutex = Mutex()
     private var transport: SppTransport? = null
@@ -678,27 +680,66 @@ class Az100Repository(private val context: Context) {
         state.value = state.value.copy(busy = true)
         val coefKey = 0xE42B + slot
         val uiKey = 0xEEFF + slot
-        val oldCoef = nvRead(coefKey)
-        val oldUi = nvRead(uiKey)
+        val oldAgentCoef = nvRead(coefKey)
+        val oldAgentUi = nvRead(uiKey)
+        val oldGroup = runCatching { readPeqGroup() }.getOrDefault(state.value.soundMode.group)
+        val partner = runCatching { relayTarget() }.getOrNull()
+        val oldPartnerCoef = partner?.let { relayNvRead(it, coefKey) }
+        val oldPartnerUi = partner?.let { relayNvRead(it, uiKey) }
         val realtime = PeqEngine.generatePayload(bands, masterGain)
         val coef = PeqEngine.persistencePayload(realtime)
         val ui = PeqEngine.buildUiData(bands)
-        nvWrite(coefKey, coef)
-        nvWrite(uiKey, ui)
-        if (!nvRead(coefKey).contentEquals(coef) || !nvRead(uiKey).contentEquals(ui)) {
-            nvWrite(coefKey, oldCoef)
-            nvWrite(uiKey, oldUi)
+        var agentWritten = false
+        var partnerWritten = false
+        try {
+            nvWrite(coefKey, coef)
+            agentWritten = true
+            nvWrite(uiKey, ui)
+            if (!nvRead(coefKey).contentEquals(coef) || !nvRead(uiKey).contentEquals(ui)) {
+                error("Slot verification failed")
+            }
+            if (partner != null) {
+                relayNvWrite(partner, coefKey, coef)
+                partnerWritten = true
+                relayNvWrite(partner, uiKey, ui)
+                if (!relayNvRead(partner, coefKey).contentEquals(coef) ||
+                    !relayNvRead(partner, uiKey).contentEquals(ui)
+                ) {
+                    error("Partner slot verification failed")
+                }
+            }
+            val mode = SoundMode.entries.first { it.slot == slot }
+            setPeqGroup(SoundMode.ORIGINAL.group)
+            delay(250)
+            setPeqGroup(mode.group)
+            delay(350)
+            state.value = state.value.copy(
+                bands = bands,
+                masterGain = masterGain,
+                soundMode = mode,
+                busy = false,
+                message = "Saved to ${mode.label}",
+            )
+        } catch (t: Throwable) {
+            runCatching {
+                if (agentWritten) {
+                    nvWrite(coefKey, oldAgentCoef)
+                    nvWrite(uiKey, oldAgentUi)
+                }
+            }
+            runCatching {
+                if (partner != null && partnerWritten) {
+                    oldPartnerCoef?.let { relayNvWrite(partner, coefKey, it) }
+                    oldPartnerUi?.let { relayNvWrite(partner, uiKey, it) }
+                }
+            }
+            runCatching {
+                setPeqGroup(SoundMode.ORIGINAL.group)
+                delay(250)
+                setPeqGroup(oldGroup)
+            }
             error("Slot verification failed; previous slot restored")
         }
-        val mode = SoundMode.entries.first { it.slot == slot }
-        setPeqGroup(mode.group)
-        state.value = state.value.copy(
-            bands = bands,
-            masterGain = masterGain,
-            soundMode = mode,
-            busy = false,
-            message = "Saved to ${mode.label}",
-        )
     }.onFailure {
         state.value = state.value.copy(busy = false, error = it.message)
     }.let { }
@@ -725,6 +766,62 @@ class Az100Repository(private val context: Context) {
         check(frame.status == null || frame.status == 0) {
             "NVDM write 0x${key.toString(16)} failed"
         }
+    }
+
+    private suspend fun relayTarget(): RelayTarget? {
+        val payload = request(Race.GET_RELAY_TARGET, ByteArray(0), 5000).payload
+        var offset = 0
+        while (offset + 1 < payload.size) {
+            val type = payload[offset].toInt() and 0xff
+            val id = payload[offset + 1].toInt() and 0xff
+            if (type == 5) return RelayTarget(type, id)
+            offset += 2
+        }
+        return null
+    }
+
+    private suspend fun relayNvRead(target: RelayTarget, key: Int): ByteArray {
+        val payload = byteArrayOf(
+            (key and 0xff).toByte(),
+            ((key ushr 8) and 0xff).toByte(),
+            0xE8.toByte(),
+            0x03.toByte(),
+        )
+        val inner = relayCall(target, Race.NVDM_READ, payload)
+        check(inner.size >= 8) { "Invalid relay NVDM read response" }
+        val length = (inner[6].toInt() and 0xff) or ((inner[7].toInt() and 0xff) shl 8)
+        return inner.copyOfRange(8, (8 + length).coerceAtMost(inner.size))
+    }
+
+    private suspend fun relayNvWrite(target: RelayTarget, key: Int, value: ByteArray) {
+        val payload = byteArrayOf(
+            (key and 0xff).toByte(),
+            ((key ushr 8) and 0xff).toByte(),
+        ) + value
+        val inner = relayCall(target, Race.NVDM_WRITE, payload)
+        val status = inner.getOrNull(6)?.toInt()?.and(0xff)
+        check(status == null || status == 0) {
+            "Partner NVDM write 0x${key.toString(16)} failed"
+        }
+    }
+
+    private suspend fun relayCall(
+        target: RelayTarget,
+        id: Int,
+        payload: ByteArray,
+        timeoutMillis: Long = 10000,
+    ): ByteArray {
+        val outerPayload =
+            byteArrayOf(target.type.toByte(), target.id.toByte()) +
+                raceFrame(id, payload, response = true)
+        val frame = request(
+            Race.RELAY,
+            outerPayload,
+            timeoutMillis,
+            expectedType = Race.INDICATION,
+        )
+        check(frame.payload.size >= 2) { "Invalid relay response" }
+        return frame.payload.copyOfRange(2, frame.payload.size)
     }
 
     private suspend fun loadBands(slot: Int): List<PeqBand> = runCatching {
