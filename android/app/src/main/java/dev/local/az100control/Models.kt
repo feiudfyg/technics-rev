@@ -8,9 +8,19 @@ enum class NoiseMode(val label: String) {
 
 enum class SoundMode(val label: String, val group: Int, val slot: Int?) {
     ORIGINAL("Original", 0, null),
+    ANC_ON("ANC on", 1, null),
+    ANC_OFF("ANC off", 2, null),
     CUSTOM1("Custom 1", 3, 1),
     CUSTOM2("Custom 2", 10, 2),
-    CUSTOM3("Custom 3", 11, 3),
+    CUSTOM3("Custom 3", 11, 3);
+
+    val chipLabel: String
+        get() = when (this) {
+            ORIGINAL -> "Original"
+            ANC_ON -> "ANC on"
+            ANC_OFF -> "ANC off"
+            else -> "C$slot"
+        }
 }
 
 data class PeqBand(

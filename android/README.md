@@ -44,10 +44,10 @@ transfer. A failed transfer can leave the headset unusable.
 
 ## EQ
 
-C2 is the measured bilateral Harman fit for ANC on; C3 is the measured bilateral
-fit for ANC off. Both use 10 parametric bands with a -7.5 dB preamp. Saving a
-slot writes NVDM on both earbuds (the partner is reached through RACE relay
-3328/3329), verifies both readbacks, then reloads the PEQ group.
+`ANC on` and `ANC off` select factory groups 1 and 2, which hold the measured
+bilateral Harman fits (10 bands, -7.5 dB preamp). They are read-only in the
+app. C1-C3 are writable custom slots; saving writes NVDM on both earbuds
+through RACE relay 3328/3329, verifies both readbacks, then reloads the group.
 
 ## LE Audio / LC3
 

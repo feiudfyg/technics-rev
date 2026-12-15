@@ -369,15 +369,7 @@ private fun SoundCard(state: UiState, viewModel: MainViewModel) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Sound mode", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SoundMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = state.soundMode == mode,
-                        onClick = { viewModel.selectSoundMode(mode) },
-                        label = { Text(if (mode == SoundMode.ORIGINAL) "Original" else "C${mode.slot}") },
-                    )
-                }
-            }
+            SoundModeChips(state, viewModel)
             OutlinedButton(onClick = { viewModel.selectTab(1) }) {
                 Text("Edit custom EQ", maxLines = 1)
             }
@@ -415,106 +407,93 @@ private fun LinkCard(state: UiState, viewModel: MainViewModel) {
 }
 
 @Composable
+private fun SoundModeChips(state: UiState, viewModel: MainViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SoundMode.entries.filter { it.slot == null }.forEach { mode ->
+                FilterChip(
+                    selected = state.soundMode == mode,
+                    onClick = { viewModel.selectSoundMode(mode) },
+                    label = { Text(mode.chipLabel, maxLines = 1) },
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SoundMode.entries.filter { it.slot != null }.forEach { mode ->
+                FilterChip(
+                    selected = state.soundMode == mode,
+                    onClick = { viewModel.selectSoundMode(mode) },
+                    label = { Text(mode.chipLabel, maxLines = 1) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
     val slot = state.soundMode.slot
     val realtimeAvailable = !firmwareNeedsUpdate(state)
-    if (slot == null) {
-        Column(
-            Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Choose a custom profile to edit", style = MaterialTheme.typography.titleLarge)
-            SoundMode.entries.filter { it.slot != null }.forEach { mode ->
-                OutlinedButton(
-                    onClick = { viewModel.selectSoundMode(mode) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(mode.label) }
-            }
-        }
-        return
-    }
-
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Parametric EQ", style = MaterialTheme.typography.titleLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SoundMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = state.soundMode == mode,
+        item { SoundModeChips(state, viewModel) }
+        if (slot == null) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Custom profiles", style = MaterialTheme.typography.titleMedium)
+                    SoundMode.entries.filter { it.slot != null }.forEach { mode ->
+                        OutlinedButton(
                             onClick = { viewModel.selectSoundMode(mode) },
-                            label = { Text(if (mode == SoundMode.ORIGINAL) "Original" else "C${mode.slot}") },
-                        )
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(mode.label) }
                     }
                 }
-                Text(
-                    "Apply is temporary; Save writes C$slot.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                NumberField("Master gain (dB)", state.masterGain, -24.0, 6.0) {
-                    viewModel.setDraftMasterGain(it)
-                }
             }
-        }
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Built-in EQ presets", style = MaterialTheme.typography.titleSmall)
+        } else {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Parametric EQ", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Measured Harman fits · -7.5 dB.",
+                        "Apply is temporary; Save writes C$slot.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.saveCustom(2, HarmanPresets.ancOn, HarmanPresets.MASTER_GAIN)
-                            },
-                            enabled = state.connected && !state.busy,
-                            modifier = Modifier.weight(1f),
-                        ) { Text("ANC on · C2", maxLines = 1) }
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.saveCustom(3, HarmanPresets.ancOff, HarmanPresets.MASTER_GAIN)
-                            },
-                            enabled = state.connected && !state.busy,
-                            modifier = Modifier.weight(1f),
-                        ) { Text("ANC off · C3", maxLines = 1) }
+                    NumberField("Master gain (dB)", state.masterGain, -24.0, 6.0) {
+                        viewModel.setDraftMasterGain(it)
                     }
                 }
             }
-        }
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Response preview", style = MaterialTheme.typography.titleSmall)
-                    EqCurvePreview(state.bands, state.noiseMode == NoiseMode.ANC)
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Response preview", style = MaterialTheme.typography.titleSmall)
+                        EqCurvePreview(state.bands, state.noiseMode == NoiseMode.ANC)
+                    }
                 }
             }
-        }
-        itemsIndexed(state.bands) { index, band ->
-            BandCard(index, band) { updated ->
-                viewModel.setDraftBands(state.bands.toMutableList().also { it[index] = updated })
+            itemsIndexed(state.bands) { index, band ->
+                BandCard(index, band) { updated ->
+                    viewModel.setDraftBands(state.bands.toMutableList().also { it[index] = updated })
+                }
             }
-        }
-        if (!realtimeAvailable) {
-            item { Firmware103Note() }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { viewModel.applyRealtime(state.bands, state.masterGain) },
-                    enabled = state.connected && !state.busy && realtimeAvailable,
-                ) { Text("Apply", maxLines = 1) }
-                Button(
-                    onClick = { viewModel.saveCustom(slot, state.bands, state.masterGain) },
-                    enabled = state.connected && !state.busy,
-                ) { Text("Save C$slot", maxLines = 1) }
-                OutlinedButton(onClick = viewModel::resetToOriginal) {
-                    Text("Original", maxLines = 1)
+            if (!realtimeAvailable) {
+                item { Firmware103Note() }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { viewModel.applyRealtime(state.bands, state.masterGain) },
+                        enabled = state.connected && !state.busy && realtimeAvailable,
+                    ) { Text("Apply", maxLines = 1) }
+                    Button(
+                        onClick = { viewModel.saveCustom(slot, state.bands, state.masterGain) },
+                        enabled = state.connected && !state.busy,
+                    ) { Text("Save C$slot", maxLines = 1) }
+                    OutlinedButton(onClick = viewModel::resetToOriginal) {
+                        Text("Original", maxLines = 1)
+                    }
                 }
             }
         }
