@@ -15,7 +15,7 @@ Hardware:
 
 A minimal legacy-Xposed module is at `tools/lsposed_lhdc`:
 
-- package `dev.local.lhdchook`
+- package `org.feiudfyg.az100hook` (module `AZ100 Hook`)
 - scope `com.android.bluetooth`
 - adds the Oplus interop record
   `OplusA2dpEnableLhdcV3Codec` through

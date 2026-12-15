@@ -1,32 +1,20 @@
-# LHDC LSPosed/Vector module
+# AZ100 Hook (LSPosed/Vector module)
 
-This is a minimal legacy-Xposed module for Vector/LSPosed that patches the
+This is a minimal legacy-Xposed module for Vector/LSPosed that hooks the
 Bluetooth stack in `com.android.bluetooth`.
+
+- Package: `org.feiudfyg.az100hook`
+- Entry class: `org.feiudfyg.az100hook.Az100Hook`
+- Target SDK: 36, min SDK: 27
 
 ## What it does
 
 - Loads only in `com.android.bluetooth`.
-- Finds the base of `libbluetooth_jni.so` through `/proc/self/maps`.
-- Patches `oplus_btif_lhdc_codec_is_supported` (VA `0x79d424` for the
-  OnePlus Ace 5 / ColorOS 15 build) to `mov w0, #1; ret`.
-- The patch is done through `/proc/self/mem`; it does not replace the library
-  on disk and does not depend on a Magisk mount namespace.
+- Enables LHDC via the vendor interop database and runtime property.
+- Patches the native `oplus_btif_lhdc_codec_is_supported` gate when present.
+- Enables LE Audio/LC3 for the configured EAH-AZ100 through Bluetooth service
+  hooks and the `org.feiudfyg.az100control.LE_AUDIO` broadcast.
 
-Verified result after restarting Bluetooth:
-
-```
-oplus_btif_lhdc_codec_is_supported: platform: a2dp_lhdc_codec.supported = 1
-init: initialized Source codec LHDC V5, idx 19
-init: initialized Source codec LHDC V3, idx 18
-```
-
-The phone still needs the headset to advertise a valid LHDC A2DP SEP before
-LHDC can be selected. The stock EAH-AZ100 still advertises LDAC.
-
-## Build
-
-Requires Android SDK build-tools, `android.jar`, and a debug keystore.
-
-The module uses the legacy `IXposedHookLoadPackage` entry; a small stub of that
-interface is under `stub/` for compilation only. `YukiHookAPI` is not used here
-because the target is a native function rather than a Java method.
+The build script is `work/build_lhdc_interop.ps1` (Android SDK 36, JDK 21,
+debug keystore). The module uses the legacy `IXposedHookLoadPackage` entry; a
+small stub of that interface is under `stub/` for compilation only.

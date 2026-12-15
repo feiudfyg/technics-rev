@@ -1,4 +1,4 @@
-package dev.local.lhdchook;
+package org.feiudfyg.az100hook;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
@@ -26,16 +26,16 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
  * database and the public Bluetooth service objects. Both features are
  * implemented in Java so the module does not depend on a native library.
  */
-public final class LhdcHook implements IXposedHookLoadPackage {
-    private static final String TAG = "LhdcHook";
+public final class Az100Hook implements IXposedHookLoadPackage {
+    private static final String TAG = "Az100Hook";
     private static final String BLUETOOTH = "com.android.bluetooth";
     private static final String ADDRESS = "BC:3E:0B:35:AD:61";
     private static final String LEGACY_ADDRESS = "BC:3E:0B:20:46:3C";
     private static final String TARGET_NAME = "EAH-AZ100";
     private static final String LHDC_FEATURE = "OplusA2dpEnableLhdcV3Codec";
     private static final String LEA_FEATURE = "OplusLeAudioWhiteList";
-    private static final String ACTION_LE_AUDIO = "dev.local.az100control.LE_AUDIO";
-    private static final String ACTION_FORGET_PEER = "dev.local.az100control.FORGET_PEER";
+    private static final String ACTION_LE_AUDIO = "org.feiudfyg.az100control.LE_AUDIO";
+    private static final String ACTION_FORGET_PEER = "org.feiudfyg.az100control.FORGET_PEER";
     private static final String EXTRA_ENABLED = "enabled";
     private static final String EXTRA_REPAIR = "repair";
     private static final int ADDRESS_TYPE = 6;
@@ -56,7 +56,7 @@ public final class LhdcHook implements IXposedHookLoadPackage {
     private static final Set<String> sMetadataMarked = new java.util.HashSet<>();
     private static final Set<String> sRepairAddresses = new java.util.HashSet<>();
 
-    public LhdcHook() {
+    public Az100Hook() {
     }
 
     @Override
@@ -71,7 +71,7 @@ public final class LhdcHook implements IXposedHookLoadPackage {
             public void run() {
                 runWorker(targetLoader);
             }
-        }, "LhdcHook");
+        }, "Az100Hook");
         worker.setDaemon(true);
         worker.start();
     }

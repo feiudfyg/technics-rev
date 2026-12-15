@@ -6,7 +6,7 @@ The OnePlus Ace 5 (PKG110, Android 15 / ColorOS 15) supports LE Audio in
 hardware and in the Bluetooth stack. ColorOS gates the feature behind a
 vendor interop whitelist and a disabled default policy. The gates can be
 removed at runtime with the existing Vector/LSPosed module
-`dev.local.lhdchook`; no vendor partition or firmware modification is needed.
+`org.feiudfyg.az100hook`; no vendor partition or firmware modification is needed.
 
 On 2026-12-09 the headset negotiated LE Audio and the phone reported:
 
@@ -72,7 +72,7 @@ Decompiled sources are in `work/out_bt/sources` and `work/out_bt_ext`.
 
 ## Runtime hook
 
-Source: `tools/lsposed_lhdc/src/dev/local/lhdchook/LhdcHook.java`.
+Source: `tools/lsposed_lhdc/src/org/feiudfyg/az100hook/Az100Hook.java`.
 The module keeps the existing LHDC property/interop behavior and adds LE Audio.
 
 Hooks:
@@ -105,7 +105,7 @@ Runtime actions:
 The module also handles a cleanup broadcast:
 
 ```
-action: dev.local.az100control.FORGET_PEER
+action: org.feiudfyg.az100control.FORGET_PEER
 package: com.android.bluetooth
 ```
 
@@ -118,7 +118,7 @@ bring up both earbuds immediately on the next LC3 switch.
 The app sends an explicit broadcast to the Bluetooth process:
 
 ```
-action: dev.local.az100control.LE_AUDIO
+action: org.feiudfyg.az100control.LE_AUDIO
 package: com.android.bluetooth
 extra: enabled=true|false
 extra: repair=true|false
@@ -151,9 +151,9 @@ the headset at `LE_AUDIO=1` and switches phone profiles without re-pairing.
 Manual test commands while the headset is already in mode `1`:
 
 ```
-adb shell am broadcast -a dev.local.az100control.LE_AUDIO \
+adb shell am broadcast -a org.feiudfyg.az100control.LE_AUDIO \
   -p com.android.bluetooth --ez enabled true --ez repair false
-adb shell am broadcast -a dev.local.az100control.LE_AUDIO \
+adb shell am broadcast -a org.feiudfyg.az100control.LE_AUDIO \
   -p com.android.bluetooth --ez enabled false --ez repair false
 ```
 
@@ -212,14 +212,14 @@ removes that per-switch re-pairing from normal use.
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File work/build_lhdc_interop.ps1
-adb install -r work/LHDCHook_interop.apk
+adb install -r work/AZ100Hook.apk
 adb shell svc bluetooth disable
 adb shell svc bluetooth enable
 ```
 
-The module must be enabled in Vector/LSPosed. The APK is the same package as
-the earlier LHDC hook, so Vector keeps the module entry. If Vector reports a
-stale APK path after reinstall, update only that module's `apk_path` in
+The module must be enabled in Vector/LSPosed. Its package is
+`org.feiudfyg.az100hook` (label `AZ100 Hook`). If Vector reports a stale APK
+path after reinstall, update only that module's `apk_path` in
 `/data/adb/lspd/config/modules_config.db`.
 
 ## Behavior and caveats
@@ -265,8 +265,8 @@ stale APK path after reinstall, update only that module's `apk_path` in
 
 ## Related files
 
-- `tools/lsposed_lhdc/src/dev/local/lhdchook/LhdcHook.java`
+- `tools/lsposed_lhdc/src/org/feiudfyg/az100hook/Az100Hook.java`
 - `tools/lsposed_lhdc/stub/de/robv/android/xposed/`
-- `android/app/src/main/java/dev/local/az100control/Az100Repository.kt`
+- `android/app/src/main/java/org/feiudfyg/az100control/Az100Repository.kt`
 - `docs/lhdc-phone-hook.md`
 - `docs/a2dp-lhdc-analysis.md`
