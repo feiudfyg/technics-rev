@@ -82,6 +82,12 @@ the coefficients. A payload with `rate_count=0` (sometimes used as "bypass")
 is rejected with status `1` on this firmware; use a flat 9-band EQ with master
 0 dB instead.
 
+Band-limit test on firmware 1.040: realtime 3587 accepted 11, 12, 13, 14 and
+15 bands (status 0); 16 bands (1325-byte payload) timed out. NVDM 2561 writes
+also accepted up to 15 bands (persisted value `44 + 80*N` bytes, 1244 bytes at
+N=15) and timed out at 16 (1324 bytes). The practical limit is therefore
+15 bands; a single 2560 read still returns at most 1000 value bytes.
+
 ## 4. Persistent custom slots
 
 NVDM keys for the three custom EQ slots:
