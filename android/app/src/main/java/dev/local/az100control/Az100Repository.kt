@@ -680,32 +680,63 @@ class Az100Repository(private val context: Context) {
         state.value = state.value.copy(busy = true)
         val coefKey = 0xE42B + slot
         val uiKey = 0xEEFF + slot
+        val initialAgentRight = runCatching { checkAgent() }.getOrDefault(false)
         val oldAgentCoef = nvRead(coefKey)
         val oldAgentUi = nvRead(uiKey)
         val oldGroup = runCatching { readPeqGroup() }.getOrDefault(state.value.soundMode.group)
         val partner = runCatching { relayTarget() }.getOrNull()
         val oldPartnerCoef = partner?.let { relayNvRead(it, coefKey) }
         val oldPartnerUi = partner?.let { relayNvRead(it, uiKey) }
+        val oldComplete = oldAgentCoef.size < 1000 && (oldPartnerCoef == null || oldPartnerCoef.size < 1000)
         val realtime = PeqEngine.generatePayload(bands, masterGain)
         val coef = PeqEngine.persistencePayload(realtime)
         val ui = PeqEngine.buildUiData(bands)
-        var agentWritten = false
-        var partnerWritten = false
+        Log.d(
+            "AZ100Control",
+            "saveCustom slot=$slot bands=${bands.size} coef=${coef.size} ui=${ui.size} partner=$partner initialRight=$initialAgentRight",
+        )
         try {
             nvWrite(coefKey, coef)
-            agentWritten = true
             nvWrite(uiKey, ui)
-            if (!nvRead(coefKey).contentEquals(coef) || !nvRead(uiKey).contentEquals(ui)) {
+            if (!readbackMatches(coef, nvRead(coefKey)) || !nvRead(uiKey).contentEquals(ui)) {
                 error("Slot verification failed")
             }
+            Log.d("AZ100Control", "saveCustom agent ok")
             if (partner != null) {
-                relayNvWrite(partner, coefKey, coef)
-                partnerWritten = true
-                relayNvWrite(partner, uiKey, ui)
-                if (!relayNvRead(partner, coefKey).contentEquals(coef) ||
-                    !relayNvRead(partner, uiKey).contentEquals(ui)
-                ) {
-                    error("Partner slot verification failed")
+                if (coef.size > 1000) {
+                    roleSwitch()
+                    nvWrite(coefKey, coef)
+                    nvWrite(uiKey, ui)
+                    if (!readbackMatches(coef, nvRead(coefKey)) ||
+                        !nvRead(uiKey).contentEquals(ui)
+                    ) {
+                        error("Partner slot verification failed")
+                    }
+                    Log.d("AZ100Control", "saveCustom partner direct ok")
+                    roleSwitch()
+                    delay(3000)
+                    val backAgent = readbackMatches(coef, nvRead(coefKey)) &&
+                        nvRead(uiKey).contentEquals(ui)
+                    Log.d("AZ100Control", "saveCustom back relayTarget=${runCatching { relayTarget() }.getOrNull()}")
+                    val backPartnerCoef = relayNvRead(partner, coefKey)
+                    val backPartnerUi = relayNvRead(partner, uiKey)
+                    val backPartner = readbackMatches(coef, backPartnerCoef) &&
+                        backPartnerUi.contentEquals(ui)
+                    Log.d(
+                        "AZ100Control",
+                        "saveCustom back agentOk=$backAgent partnerOk=$backPartner pcoef=${backPartnerCoef.size} pui=${backPartnerUi.size}",
+                    )
+                    if (!backAgent || !backPartner) {
+                        error("Slot verification failed")
+                    }
+                } else {
+                    relayNvWrite(partner, coefKey, coef)
+                    relayNvWrite(partner, uiKey, ui)
+                    if (!readbackMatches(coef, relayNvRead(partner, coefKey)) ||
+                        !relayNvRead(partner, uiKey).contentEquals(ui)
+                    ) {
+                        error("Partner slot verification failed")
+                    }
                 }
             }
             val mode = SoundMode.entries.first { it.slot == slot }
@@ -721,16 +752,14 @@ class Az100Repository(private val context: Context) {
                 message = "Saved to ${mode.label}",
             )
         } catch (t: Throwable) {
-            runCatching {
-                if (agentWritten) {
-                    nvWrite(coefKey, oldAgentCoef)
-                    nvWrite(uiKey, oldAgentUi)
-                }
-            }
-            runCatching {
-                if (partner != null && partnerWritten) {
-                    oldPartnerCoef?.let { relayNvWrite(partner, coefKey, it) }
-                    oldPartnerUi?.let { relayNvWrite(partner, uiKey, it) }
+            if (oldComplete) {
+                runCatching {
+                    restoreSlot(
+                        coefKey, uiKey,
+                        oldAgentCoef, oldAgentUi,
+                        oldPartnerCoef, oldPartnerUi,
+                        partner, initialAgentRight,
+                    )
                 }
             }
             runCatching {
@@ -738,13 +767,87 @@ class Az100Repository(private val context: Context) {
                 delay(250)
                 setPeqGroup(oldGroup)
             }
-            error("Slot verification failed; previous slot restored")
+            error(
+                if (oldComplete) "Slot verification failed; previous slot restored"
+                else "Slot verification failed"
+            )
         }
     }.onFailure {
         state.value = state.value.copy(busy = false, error = it.message)
     }.let { }
 
     suspend fun resetToOriginal() = selectSoundMode(SoundMode.ORIGINAL)
+
+    private suspend fun reconnectForRoleSwitch() {
+        val device = bluetoothDevice ?: error("No paired headset")
+        runCatching { transport?.close() }
+        transport = null
+        readerJob?.cancel()
+        readerJob = null
+        delay(2000)
+        var last: Throwable? = null
+        repeat(4) {
+            try {
+                val next = SppTransport(device)
+                next.connect()
+                transport = next
+                parser.reset()
+                readerJob = scope.launch { readLoop(next) }
+                state.value = state.value.copy(connected = true, connecting = false)
+                return
+            } catch (t: Throwable) {
+                last = t
+                delay(1200)
+            }
+        }
+        throw last ?: IllegalStateException("Unable to reconnect after role switch")
+    }
+
+    private suspend fun roleSwitch() {
+        val before = checkAgent()
+        runCatching {
+            request(
+                Race.ROLE_SWITCH,
+                ByteArray(0),
+                timeoutMillis = 15000,
+                expectedType = Race.INDICATION,
+            )
+        }
+        reconnectForRoleSwitch()
+        val after = checkAgent()
+        check(after != before) { "Role switch failed" }
+    }
+
+    private suspend fun restoreSlot(
+        coefKey: Int,
+        uiKey: Int,
+        oldAgentCoef: ByteArray,
+        oldAgentUi: ByteArray,
+        oldPartnerCoef: ByteArray?,
+        oldPartnerUi: ByteArray?,
+        partner: RelayTarget?,
+        initialAgentRight: Boolean,
+    ) {
+        if (!state.value.connected) {
+            runCatching { reconnectForRoleSwitch() }
+        }
+        if (!state.value.connected) error("Headset disconnected")
+        val currentRight = checkAgent()
+        if (currentRight == initialAgentRight) {
+            nvWrite(coefKey, oldAgentCoef)
+            nvWrite(uiKey, oldAgentUi)
+            if (partner != null) {
+                oldPartnerCoef?.let { relayNvWrite(partner, coefKey, it) }
+                oldPartnerUi?.let { relayNvWrite(partner, uiKey, it) }
+            }
+        } else {
+            oldPartnerCoef?.let { nvWrite(coefKey, it) }
+            oldPartnerUi?.let { nvWrite(uiKey, it) }
+            roleSwitch()
+            nvWrite(coefKey, oldAgentCoef)
+            nvWrite(uiKey, oldAgentUi)
+        }
+    }
 
     private suspend fun nvRead(key: Int): ByteArray = runCatching {
         val frame = request(
@@ -756,6 +859,15 @@ class Az100Repository(private val context: Context) {
         }
         frame.payload.copyOfRange(2, (2 + length).coerceAtMost(frame.payload.size))
     }.getOrDefault(ByteArray(0))
+
+    private fun readbackMatches(expected: ByteArray, actual: ByteArray): Boolean {
+        val length = minOf(expected.size, 1000)
+        if (actual.size != length) return false
+        for (i in 0 until length) {
+            if (actual[i] != expected[i]) return false
+        }
+        return true
+    }
 
     private suspend fun nvWrite(key: Int, value: ByteArray) {
         val payload = byteArrayOf(

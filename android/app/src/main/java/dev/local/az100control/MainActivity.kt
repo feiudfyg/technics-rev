@@ -433,6 +433,7 @@ private fun SoundModeChips(state: UiState, viewModel: MainViewModel) {
 @Composable
 private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
     val slot = state.soundMode.slot
+    val builtIn = BuiltInPresets.forMode(state.soundMode)
     val realtimeAvailable = !firmwareNeedsUpdate(state)
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -441,6 +442,16 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
     ) {
         item { SoundModeChips(state, viewModel) }
         if (slot == null) {
+            if (builtIn != null) {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Response preview", style = MaterialTheme.typography.titleSmall)
+                            EqCurvePreview(builtIn.bands, builtIn.ancOn)
+                        }
+                    }
+                }
+            }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Custom profiles", style = MaterialTheme.typography.titleMedium)
@@ -474,8 +485,24 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
                 }
             }
             itemsIndexed(state.bands) { index, band ->
-                BandCard(index, band) { updated ->
-                    viewModel.setDraftBands(state.bands.toMutableList().also { it[index] = updated })
+                BandCard(
+                    index = index,
+                    band = band,
+                    canRemove = state.bands.size > 1,
+                    onChange = { updated ->
+                        viewModel.setDraftBands(state.bands.toMutableList().also { it[index] = updated })
+                    },
+                    onRemove = {
+                        viewModel.setDraftBands(state.bands.toMutableList().also { it.removeAt(index) })
+                    },
+                )
+            }
+            if (state.bands.size < MAX_EQ_BANDS) {
+                item {
+                    OutlinedButton(
+                        onClick = { viewModel.setDraftBands(state.bands + nextBand(state.bands.size)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Add band · ${state.bands.size}/$MAX_EQ_BANDS", maxLines = 1) }
                 }
             }
             if (!realtimeAvailable) {
@@ -501,13 +528,25 @@ private fun SoundScreen(state: UiState, viewModel: MainViewModel) {
 }
 
 @Composable
-private fun BandCard(index: Int, band: PeqBand, onChange: (PeqBand) -> Unit) {
+private fun BandCard(
+    index: Int,
+    band: PeqBand,
+    canRemove: Boolean,
+    onChange: (PeqBand) -> Unit,
+    onRemove: () -> Unit,
+) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Band ${index + 1}", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.weight(1f))
                 TypePicker(band.type) { onChange(band.copy(type = it)) }
+                if (canRemove) {
+                    TextButton(
+                        onClick = onRemove,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("Remove", maxLines = 1) }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField("Hz", band.freq, 20.0, 20000.0, Modifier.weight(1f)) {

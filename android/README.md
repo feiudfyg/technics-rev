@@ -45,9 +45,13 @@ transfer. A failed transfer can leave the headset unusable.
 ## EQ
 
 `ANC on` and `ANC off` select factory groups 1 and 2, which hold the measured
-bilateral Harman fits (10 bands, -7.5 dB preamp). They are read-only in the
-app. C1-C3 are writable custom slots; saving writes NVDM on both earbuds
-through RACE relay 3328/3329, verifies both readbacks, then reloads the group.
+bilateral Harman fits (15 bands, -7.5 dB preamp). They are read-only in the
+app; `BuiltInPresets.kt` stores both curves for the response preview.
+C1-C3 are writable custom slots supporting 1-15 parametric bands. Saving writes
+NVDM on both earbuds, verifies both readbacks (prefix for the 1000-byte RACE
+read limit), then reloads the group. Coefficients longer than 1000 bytes use
+RACE 3287 role switch to write the partner directly because relay 3329 cannot
+carry them.
 
 ## LE Audio / LC3
 

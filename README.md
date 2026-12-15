@@ -39,7 +39,7 @@ reject any MOVER_INFO target in the partition-table/bootloader ranges
 ## Android controller app
 
 The `android/` project is a personal Material 3 controller for the EAH-AZ100.
-It includes the RACE/PANA controls, 10-band parametric EQ through the bundled
+It includes the RACE/PANA controls, parametric EQ (up to 15 bands) through the bundled
 PEQ JNI library, and an Updates tab that downloads the official stock 1.030
 firmware and Japanese voice-guidance package from Panasonic's server. Each
 download is checked against its expected size, CRC32 and SHA-256 hashes before
@@ -74,7 +74,7 @@ docs/                       reverse-engineering and protocol notes
   az100-ota-test.md         live 1.040 TWS update record
   az100-downgrade-key.md    live 1.030 downgrade and AES key recovery
   az100-modding.md          full flash map, NVDM/PANA settings, mod targets
-  eq.md                     custom 9/10-band parametric EQ over RACE
+  eq.md                     parametric EQ (up to 15 bands) and factory-slot mods
   codec-flash.md            flash free space and LHDC/aptX feasibility
   lhdc-thirdparty.md        LHDC V5 decoder and third-party firmware path
   lhdc-binary-patch.md      AZ100 stock-firmware LHDC patch plan

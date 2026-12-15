@@ -7,7 +7,7 @@ object PeqEngine {
     private val rates = listOf(44100 to 1, 48000 to 2, 88200 to 5, 96000 to 6)
 
     fun generatePayload(bands: List<PeqBand>, masterGain: Double): ByteArray {
-        require(bands.isNotEmpty()) { "At least one EQ band is required" }
+        require(bands.size in 1..MAX_EQ_BANDS) { "1 to $MAX_EQ_BANDS EQ bands are supported" }
 
         val out = ByteArrayOutputStream()
         out.write(0)
@@ -59,7 +59,7 @@ object PeqEngine {
         if (data.size < 5) return emptyList()
         val result = ArrayList<PeqBand>()
         var offset = 5
-        while (offset + 18 <= data.size) {
+        while (offset + 18 <= data.size && result.size < MAX_EQ_BANDS) {
             val type = data[offset + 1].toInt() and 0xff
             val freq = readI32(data, offset + 2) / 100.0
             val gain = readI32(data, offset + 6) / 100.0

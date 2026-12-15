@@ -17,6 +17,7 @@ object Race {
     const val PEQ_SET_GROUP = 2304
     const val GET_RELAY_TARGET = 3328
     const val RELAY = 3329
+    const val ROLE_SWITCH = 3287
 }
 
 data class RaceFrame(

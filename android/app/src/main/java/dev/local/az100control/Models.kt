@@ -74,18 +74,30 @@ data class UiState(
     val fota: FotaState = FotaState(),
 )
 
+const val MAX_EQ_BANDS = 15
+
 fun defaultBands(): List<PeqBand> = listOf(
-    PeqBand(3, 60.0, 0.0, 0.7),
-    PeqBand(2, 120.0, 0.0, 1.4),
-    PeqBand(2, 250.0, 0.0, 1.4),
-    PeqBand(2, 500.0, 0.0, 1.4),
+    PeqBand(3, 40.0, 0.0, 0.7),
+    PeqBand(2, 80.0, 0.0, 1.4),
+    PeqBand(2, 160.0, 0.0, 1.4),
+    PeqBand(2, 280.0, 0.0, 1.4),
+    PeqBand(2, 450.0, 0.0, 1.4),
+    PeqBand(2, 700.0, 0.0, 1.4),
     PeqBand(2, 1000.0, 0.0, 1.4),
-    PeqBand(2, 2000.0, 0.0, 1.4),
-    PeqBand(2, 4000.0, 0.0, 1.4),
-    PeqBand(2, 8000.0, 0.0, 1.4),
+    PeqBand(2, 1500.0, 0.0, 1.4),
+    PeqBand(2, 2200.0, 0.0, 1.4),
+    PeqBand(2, 3200.0, 0.0, 1.4),
+    PeqBand(2, 4500.0, 0.0, 1.4),
+    PeqBand(2, 6500.0, 0.0, 1.4),
+    PeqBand(2, 9000.0, 0.0, 1.4),
     PeqBand(2, 12000.0, 0.0, 1.4),
     PeqBand(4, 16000.0, 0.0, 0.7),
 )
+
+fun nextBand(bandCount: Int): PeqBand {
+    val ratio = (bandCount.toDouble() / (MAX_EQ_BANDS - 1)).coerceIn(0.0, 1.0)
+    return PeqBand(2, 20.0 * Math.pow(1000.0, ratio), 0.0, 1.4)
+}
 
 fun bandTypeName(type: Int): String = when (type) {
     2 -> "Peaking"
