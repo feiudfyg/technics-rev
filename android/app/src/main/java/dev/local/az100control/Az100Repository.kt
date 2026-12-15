@@ -215,6 +215,13 @@ class Az100Repository(private val context: Context) {
         }
     }
 
+    private fun isLeAudioActive(device: BluetoothDevice): Boolean {
+        val a2dp = isA2dpConnected(device)
+        val le = if (a2dp) false else isLeAudioConnected(device)
+        Log.d("AZ100Control", "profile active A2DP=$a2dp LE_AUDIO=$le")
+        return le
+    }
+
     private suspend fun waitFor(timeoutMs: Long, condition: () -> Boolean): Boolean {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -278,7 +285,8 @@ class Az100Repository(private val context: Context) {
             val auto = panaGet(6)
             val wearing = panaGet(35)?.firstOrNull()?.toInt()?.and(0xff) != 0
             val safe = panaGet(92)?.firstOrNull()?.toInt()?.and(0xff) ?: 70
-            val le = panaGet(89)?.firstOrNull()?.toInt()?.and(0xff) == 1
+            val device = targetDevice()
+            val le = device != null && isLeAudioActive(device)
             val a2dp = panaGet(16)?.firstOrNull()?.toInt()?.and(0xff) ?: 0x11
             val caseBattery = panaGet(64)?.firstOrNull()?.toInt()?.and(0xff) ?: -1
             val group = readPeqGroup()
@@ -293,7 +301,7 @@ class Az100Repository(private val context: Context) {
             val ambientLevel = outside?.getOrNull(2)?.toInt()?.and(0xff) ?: state.value.ambientLevel
             Log.d(
                 "AZ100Control",
-                "refresh agentIsRight=$agentIsRight b0=$battery0 b1=$battery1 mapped L=$leftBattery R=$rightBattery",
+                "refresh agentIsRight=$agentIsRight b0=$battery0 b1=$battery1 mapped L=$leftBattery R=$rightBattery le=$le a2dp=0x${a2dp.toString(16)}",
             )
             state.value = state.value.copy(
                 versionLeft = leftVersion,
@@ -499,8 +507,7 @@ class Az100Repository(private val context: Context) {
     suspend fun setConnectionMode(mode: ConnectionMode) = runCatching {
         if (state.value.busy) return@runCatching
         val device = targetDevice() ?: error("No paired headset")
-        val currentlyLeAudio = isLeAudioConnected(device) ||
-            (state.value.leAudio && !state.value.connected)
+        val currentlyLeAudio = isLeAudioActive(device)
         state.value = state.value.copy(
             busy = true,
             error = null,
