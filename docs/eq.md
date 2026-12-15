@@ -149,13 +149,15 @@ The `0xE402` table maps the factory groups to NVDM coefficient keys:
 The table also contains `0xE414` (7 bands) and `0xE415` (6 bands) at groups
 6/7, but RACE 2304 group 6/7 falls back to 0 on the AZ100; the group 8 entry
 is `0`.
-Factory coefficient values use the same format as custom slots. Because they
-are ordinary NVDM records, they should be writable through RACE 2561 in
-principle; this has not been write-tested. Back up all keys before testing.
+Factory coefficient values use the same format as custom slots. Write-tested
+on firmware 1.040: replacing `0xE410` and `0xE411` with 844-byte 10-band
+payloads succeeded on both earbuds via 2561/relay 3329, read back identically,
+and groups 1/2 selected successfully. Backup:
+`work/nv_backup_factory_20261215_233704.json`.
 `0xE403`..`0xE407` also reference `0xE412`/`0xE413`, so overwriting those two
-affects other audio paths too. Do not touch `0xE401`, `0xE402`, calibration
-keys (`GYRCALIB`, `ACCCALIB`, `ANC_CAL_GAIN`, `FBC_ADJUST`, `PASSBIT*`) or
-`MODEL_ID` without a backup.
+affects other audio paths too. Backup all keys before modifying them. Do not
+touch `0xE401`, `0xE402`, calibration keys (`GYRCALIB`, `ACCCALIB`,
+`ANC_CAL_GAIN`, `FBC_ADJUST`, `PASSBIT*`) or `MODEL_ID` without a backup.
 
 ## 5. Selecting a custom EQ
 
