@@ -128,9 +128,34 @@ Generic NVDM access over RACE:
              response: 0x5B, status 0
 ```
 
-Only write the six custom-EQ keys above. Do not touch `0xF233`, `0xF234`,
-`0xF260`, calibration keys (`GYRCALIB`, `ACCCALIB`, `ANC_CAL_GAIN`,
-`FBC_ADJUST`, `PASSBIT*`) or `MODEL_ID`.
+On AB158x (`setChipType` in `AirohaPeqMgr`), the PEQ NVDM layout is:
+
+| key | role |
+|----:|------|
+| `0xE401` | A2DP audio path table (paths point to `0xE402`/`0xE403`) |
+| `0xE402` | A2DP PEQ group table (11 entries; group index = entry + 1) |
+| `0xE410` | coefficient base; custom slots start at `0xE410 + 28 = 0xE42C` |
+
+The `0xE402` table maps the factory groups to NVDM coefficient keys:
+
+| group | mode | coefficient key | bands |
+|------:|------|----------------:|------:|
+| 1 | Bass enhancer | `0xE410` | 4 |
+| 2 | Clear voice | `0xE411` | 4 |
+| 4 | Bass enhancer 2 | `0xE412` | 5 |
+| 5 | Clear voice 2 | `0xE413` | 8 |
+| 9 | Super bass | `0xE417` | 5 |
+
+The table also contains `0xE414` (7 bands) and `0xE415` (6 bands) at groups
+6/7, but RACE 2304 group 6/7 falls back to 0 on the AZ100; the group 8 entry
+is `0`.
+Factory coefficient values use the same format as custom slots. Because they
+are ordinary NVDM records, they should be writable through RACE 2561 in
+principle; this has not been write-tested. Back up all keys before testing.
+`0xE403`..`0xE407` also reference `0xE412`/`0xE413`, so overwriting those two
+affects other audio paths too. Do not touch `0xE401`, `0xE402`, calibration
+keys (`GYRCALIB`, `ACCCALIB`, `ANC_CAL_GAIN`, `FBC_ADJUST`, `PASSBIT*`) or
+`MODEL_ID` without a backup.
 
 ## 5. Selecting a custom EQ
 
