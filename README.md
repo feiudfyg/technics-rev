@@ -1,8 +1,22 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # Technics Audio Connect reverse engineering
 
 Research project for the firmware acquisition and OTA flow used by the
 Panasonic/Technics Audio Connect Android app (`com.panasonic.technicsaudioconnect`)
 with Airoha-based headphones.
+
+## License
+
+Original code and documentation in this repository are licensed under the
+**GNU Affero General Public License v3.0 or later** (`AGPL-3.0-or-later`).
+If you modify and distribute the work, or make it available over a network,
+you must provide the corresponding source code under the same license.
+
+The proprietary vendor library `libnative-peq.so`, Panasonic CA certificates,
+Gradle wrapper, third-party dependencies, and untracked firmware binaries are
+not covered by this license. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
 
 Status: read-only RACE queries and a full TWS reflash of EAH-AZ100 1.040 have
 been verified on real hardware. The first transfer needed the partner
