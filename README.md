@@ -14,9 +14,9 @@ Original code and documentation in this repository are licensed under the
 If you modify and distribute the work, or make it available over a network,
 you must provide the corresponding source code under the same license.
 
-The proprietary vendor library `libnative-peq.so`, Panasonic CA certificates,
-Gradle wrapper, third-party dependencies, and untracked firmware binaries are
-not covered by this license. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
+Panasonic CA certificates, Gradle wrapper, third-party dependencies, and
+untracked firmware binaries are not covered by this license. See `LICENSE` and
+`THIRD_PARTY_NOTICES.md`.
 
 Status: read-only RACE queries and a full TWS reflash of EAH-AZ100 1.040 have
 been verified on real hardware. The first transfer needed the partner
@@ -53,9 +53,10 @@ reject any MOVER_INFO target in the partition-table/bootloader ranges
 ## Android controller app
 
 The `android/` project is a personal Material 3 controller for the EAH-AZ100.
-It includes the RACE/PANA controls, parametric EQ (up to 15 bands) through the bundled
-PEQ JNI library, and an Updates tab that downloads the official stock 1.030
-firmware and Japanese voice-guidance package from Panasonic's server. Each
+It includes the RACE/PANA controls, parametric EQ (up to 15 bands) with a
+FOSS coefficient generator, and an Updates tab that downloads the official
+stock 1.030 firmware and Japanese voice-guidance package from Panasonic's
+server. Each
 download is checked against its expected size, CRC32 and SHA-256 hashes before
 the TWS FOTA transfer starts.
 
@@ -108,8 +109,8 @@ tools/
   race_proto.py             RACE framing, IDs, CRC8
   win_ota.py                Windows RFCOMM query/update PoC
   lsposed_lhdc/             Vector/LSPosed LHDC + LE Audio gate patch
-  peq_gen.py                RACE PEQ payload generator (libnative-peq.so)
-  peq_emu.py                AArch64 PEQ library emulator
+  peq_math.py               FOSS Airoha PEQ coefficient generator
+  peq_gen.py                RACE PEQ payload generator
   win_eq.py                 Windows custom-EQ sender / NVDM slot tool
   probe_live.py             raw RACE reply dumper
   RfcommBridge/             C# WinRT Bluetooth RFCOMM bridge
@@ -200,19 +201,20 @@ partition without writing anything.
 
 ## Custom parametric EQ
 
-The stock UI has 8 sliders, but the firmware PEQ is parametric and accepts at
-least 10 bands. The app's own `libnative-peq.so` is used to generate the
-coefficients, which are sent over RACE 3587. This does not modify firmware.
+The stock UI has 8 sliders, but the firmware PEQ is parametric and accepts
+15 bands. A FOSS coefficient generator (`tools/peq_math.py` and the app's
+`PeqEngine.kt`) produces the same fixed-point payload as the vendor library,
+sent over RACE 3587. This does not modify firmware.
 
 ```powershell
-py -3.12 tools\win_eq.py --mac <headset-mac> `
+python tools\win_eq.py --mac <headset-mac> `
   --bands '[["low_shelf",100,-6,0.7], ["peaking",1000,6,2.0]]'
 ```
 
 Save to custom slot 3 and switch to it:
 
 ```powershell
-py -3.12 tools\win_eq.py --mac <headset-mac> --save-slot 3 --activate `
+python tools\win_eq.py --mac <headset-mac> --save-slot 3 --activate `
   --bands '[["peaking",1000,6,2.0], ["peaking",2000,-4,2.5]]'
 ```
 

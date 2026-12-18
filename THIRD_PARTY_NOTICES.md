@@ -13,12 +13,6 @@ carry SPDX headers.
 
 ## Material not covered by the AGPL
 
-- `android/app/src/main/jniLibs/arm64-v8a/libnative-peq.so` is a proprietary
-  Panasonic/Airoha vendor library. It is **not** licensed under the AGPL and
-  all rights remain with its owner. Redistribution or use in a combined work
-  requires permission from the rights holder. Replace it with your own lawful
-  copy, or implement a compatible coefficient generator, before distributing
-  an AGPL-only build.
 - The Panasonic CA certificate copies (`android/app/src/main/assets/sdmcacert.pem`
   and `tools/certs/sdmcacert.pem`) are third-party certificates reproduced only
   for TLS verification and are not claimed as original works.

@@ -45,9 +45,12 @@ Android app
         headset firmware PEQ
 ```
 
-The phone-side library `libnative-peq.so` computes the 16-bit fixed-point
-coefficients. The headset only receives the coefficient package; custom EQ
-does not require a modified firmware image or a DSP toolchain.
+The stock app used the vendor `libnative-peq.so` to compute the fixed-point
+coefficients. This repository replaces it with the FOSS implementation in
+`tools/peq_math.py` and the app's `PeqEngine.kt`, which reproduces the vendor
+payloads byte-for-byte for the peaking and shelf filters used by the app. The
+headset only receives the coefficient package; custom EQ does not require a
+modified firmware image or a DSP toolchain.
 
 The same package can be persisted in NVDM, so it survives a power cycle.
 
@@ -67,12 +70,24 @@ The coefficient block is:
 
 ```text
 u16 band_count
-u16 27536
-u16 8704
-u16 band[band_count][10]    10 shorts per band
+repeat band_count:
+  5 x 32-bit signed words, each stored high 16 bits first, then low 16 bits:
+    b0   Q23 (signed 24-bit, shifted left 8)
+    b1   Q22 (signed 24-bit, shifted left 8)
+    b2   Q23
+    a1   Q22
+    a2   Q23
+u16 trailing_high
+u16 trailing_low             signed Q18 scalar, shifted left 8 (Q26 word)
 ```
 
-So `coefficient_count = 10 * bands + 3`:
+The biquad uses `a0 = 1`. The trailing word applies the master gain and the
+automatic rescaling compensation. It is not a pair of fixed header constants:
+`27536, 8704` in a payload is the first band's `b0` word `0x6B902200`
+(`0.840336084...`, the normalized value `1 / 1.19`) when that band is the
+first band of the cascade.
+
+So `coefficient_count = 1 + 10 * bands + 2 = 10 * bands + 3`:
 
 | bands | coeff shorts | coeff bytes | RACE frame |
 |------:|-------------:|------------:|-----------:|
@@ -80,6 +95,16 @@ So `coefficient_count = 10 * bands + 3`:
 | 9     | 93           | 186         | 771        |
 | 10    | 103          | 206         | 851        |
 | 15    | 153          | 306         | 1251       |
+
+For each band the standard RBJ biquad is computed at each rate, with
+`M = max(|b0|, |b1|/2, |b2|)`. The first band's numerator is divided by
+`1.19 * S * M`, the remaining bands by their own `M`. `S = peak / 4` when the
+peak magnitude `|H(f)|` of the full cascade is above 4 (otherwise `S = 1`),
+evaluated on integer Hz from 0 to `fs/2`. The trailing scalar is
+`master * 1.19 * product(M) * S * min(peak, 8) / peak`, keeping the cascade in
+range; the master gain is limited so the total peak stays at or below about
+18.06 dB (and at or below 0 dB when `peak > 8`). This reproduces the vendor
+payloads byte-for-byte for the app's peaking and shelf filters.
 
 The response is a `0x5B` RACE response. Status `0` means the device accepted
 the coefficients. A payload with `rate_count=0` (sometimes used as "bypass")
@@ -222,18 +247,14 @@ EQ coefficients and are independent of the three writable custom slots.
 
 ### 6.1 `tools/peq_gen.py`
 
-Generates a RACE 3587 payload by running the vendor `libnative-peq.so` in a
-Unicorn emulator. Requirements:
-
-- Python 3.12 (`py -3.12`); Unicorn 2.1.4 crashes on Python 3.14 on this
-  Windows host.
-- `unicorn` 2.1.4 and `pyelftools`.
-- `work/lib/arm64-v8a/libnative-peq.so` extracted from the APK.
+Generates a RACE 3587 payload with the pure-Python FOSS math in
+`tools/peq_math.py`. No vendor library, emulator, or third-party package is
+required; any recent Python 3 works.
 
 Examples:
 
 ```powershell
-py -3.12 tools\peq_gen.py `
+python tools\peq_gen.py `
   --bands '[["peaking",1000,6,2.0]]' `
   --out work\payload.bin --log work\payload.log
 ```
@@ -242,13 +263,9 @@ Band tuple format: `[type, freq_hz, gain_db, q]`. Types: `xpf_lpf`,
 `xpf_hpf`, `peaking`, `low_shelf`, `high_shelf` (numeric 0..4 also accepted).
 `--master` defaults to -7.5 dB.
 
-The generator emulates `setParam`, `set_peq_point` / `set_lsf_point` /
-`set_hsf_point` / `set_xpf_point`, `generate_cofe`,
-`change_rescale_cofe`, `get_cofe_count` and `get_cofe_param` for 44.1, 48,
-88.2 and 96 kHz. The emulator workaround is needed because Unicorn 2.1.4
-crashes on normal function returns and invalid instructions here: the sentinel
-is `br x9`, and a hook dispatches the next library call. Output is written and
-the process exits before Unicorn can unwind.
+The generator computes the RBJ biquads, normalizes and quantizes them, and
+builds the same 44.1, 48, 88.2 and 96 kHz payload as the vendor implementation.
+The Android app uses the equivalent Kotlin implementation in `PeqEngine.kt`.
 
 ### 6.2 `tools/win_eq.py`
 
@@ -259,14 +276,14 @@ headset paired in Windows.
 Realtime only (volatile):
 
 ```powershell
-py -3.12 tools\win_eq.py --mac <headset-mac> `
+python tools\win_eq.py --mac <headset-mac> `
   --bands '[["low_shelf",100, -6, 0.7], ["peaking",1000,6,2.0], ["high_shelf",4000,4,0.7]]'
 ```
 
 10-band, save to custom 3, and switch to it:
 
 ```powershell
-py -3.12 tools\win_eq.py --mac <headset-mac> `
+python tools\win_eq.py --mac <headset-mac> `
   --save-slot 3 --activate `
   --bands '[["low_shelf",80,4,0.7], ["peaking",160,-3,1.2],
             ["peaking",320,2,1.5], ["peaking",640,-2,2.0],
@@ -278,13 +295,13 @@ py -3.12 tools\win_eq.py --mac <headset-mac> `
 Flat / reset the realtime EQ:
 
 ```powershell
-py -3.12 tools\win_eq.py --mac <headset-mac> --bypass
+python tools\win_eq.py --mac <headset-mac> --bypass
 ```
 
 Dry run (prints the RACE frame and NVDM values, no connection):
 
 ```powershell
-py -3.12 tools\win_eq.py --dry-run --bands '[["peaking",1000,6,2.0]]'
+python tools\win_eq.py --dry-run --bands '[["peaking",1000,6,2.0]]'
 ```
 
 Before writing a slot, `win_eq.py` backs up the old coefficient and UI data to
@@ -295,7 +312,7 @@ then selects the corresponding group index.
 To restore a slot and its original group index:
 
 ```powershell
-py -3.12 work\nv_restore_backup.py <headset-mac> work\nv_backup_slot3_20261122_221839.json
+python work\nv_restore_backup.py <headset-mac> work\nv_backup_slot3_20261122_221839.json
 ```
 
 ## 7. Hardware test record
@@ -317,8 +334,8 @@ On EAH-AZ100 `JNZ1ZD 1.030`:
 - Realtime EQ was then restored from the untouched custom-1 coefficients
   (`0xE42C`, 764 bytes) with phase 0; RACE 3587 status 0, group 3.
 
-The firmware-level PEQ accepts at least 10 bands. More bands were not tested;
-large payloads increase transfer time and should be validated incrementally.
+The firmware-level PEQ accepts up to 15 bands. Larger payloads increase
+transfer time and should be validated incrementally.
 
 ## 8. Practical notes and risks
 
@@ -340,8 +357,8 @@ large payloads increase transfer time and should be validated incrementally.
 
 ## 9. References
 
-- `tools/peq_gen.py` - payload generator / native library emulator
-- `tools/peq_emu.py` - AArch64 ELF loader, import stubs, Unicorn sequencer
+- `tools/peq_math.py` - FOSS biquad, normalization and fixed-point generator
+- `tools/peq_gen.py` - payload generator and CLI
 - `tools/win_eq.py` - SPP sender, slot backup/restore, group selection
 - `docs/protocol.md` - RACE framing and general FOTA protocol
 - `docs/az100-modding.md` - NVDM/PANA settings, including PEQ keys
