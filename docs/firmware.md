@@ -48,12 +48,15 @@ Voice guidance uses a separate tag such as `VG-AZ100` and `Target name="VG"`.
 
 ## Download
 
-The download client uses the same Digest credentials, `x-ID` and a
+The stock download client uses the same Digest credentials, `x-ID` and a
 `User-Agent` built from the current firmware. The file is saved as
 `AirohaFirm{Model}.bin` in the app's private files directory.
 
-The app does **not** verify the XML CRC during download. It checks the SHA256
-stored in the first 32 bytes of the package.
+The stock app does **not** verify the XML CRC during download; it checks the
+SHA-256 stored in the first 32 bytes of the package. This repository's
+`fota_client.py` and Android updater additionally verify the expected size,
+CRC32 and whole-file SHA-256 before any write. The package layout and the
+header/payload relationship are documented in `docs/firmware-format.md`.
 
 ## Package verification
 
@@ -103,7 +106,7 @@ If one earbud already has the embedded version and the other does not, the app
 can use `DeviceSingleFotaAiroha2` and the embedded asset for a single-sided
 update instead of downloading the full TWS image.
 
-## Known latest metadata (2026)
+## Known latest metadata (checked 2026)
 
 | Model | Version | Bytes | File |
 |---|---:|---:|---|
@@ -118,9 +121,11 @@ update instead of downloading the full TWS image.
 | EAH-A1000 | 00102000 | 2,374,560 | `EAH-A1000_SW_FW1020_marketrelease.bin` |
 
 The AZ100 voice-guidance package `VG-AZ100` is version `00010000` (01.00); the
-Japanese asset is `VoiceGuidance_AZ100_JA_01.00.bin`, 467,056 bytes.
+Japanese asset is `VoiceGuidance_AZ100_JA_01.00.bin`, 467,056 bytes. It is a
+separate FOTA container targeting the voice partitions, not the main app
+sections; its in-app flash path has not been separately validated.
 
-`firmware/MANIFEST.md` records the local SHA256 and CRC32 values. The binaries
+`firmware/MANIFEST.md` records the local SHA-256 and CRC32 values. The binaries
 themselves are ignored by git.
 
 ## TLS details

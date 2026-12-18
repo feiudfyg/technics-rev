@@ -3,10 +3,22 @@
 
 # A2DP/LHDC analysis on AZ100 1.030
 
-Date: 2026-11-22
+Date: 2026-11-22 (status updated 2026-12-18)
 
 Scope: determine why the stock AZ100 does not negotiate LHDC with a phone that
 supports LHDC 5.0, and identify the firmware path that would need to change.
+
+> **Current status:** the phone-side gate is removed by the Vector/LSPosed
+> module (`org.feiudfyg.az100hook`). With a RAM-only LHDC V5 SEP patch at
+> `0x0423B4BC`, the phone selects LHDC V5, but the headset rejects AVDTP
+> `SET_CONFIG` with `0xC1` (INVALID_CODEC_TYPE). The ARM validation stubs are
+> `0x0817F3CC` and `0x0817F3E8`; LHDC helper functions and an exploratory DSP
+> branch exist, but no LHDC audio decode has been verified. An app-only 1.030
+> test image did not boot after commit and is quarantined; see
+> `docs/postmortem-az100-lhdc-flash.md`. The original unit
+> (`BC:3E:0B:20:46:3C`) was replaced by `BC:3E:0B:35:AD:61` on stock 1.040.
+> Sections below are a chronological record; later tests correct earlier
+> assumptions about `0x0423B4BC`.
 
 ## Phone-side result
 
@@ -161,9 +173,10 @@ capability table:
   `bt_avdtp_deregister_sep`;
 - `0x08225AE4` is the AVDTP signaling handler (open/start/suspend/close).
 
-The static SEP/capability source is still not identified. It may live in the
-Bluetooth stack initialization, a static table that is not referenced by a
-plain 32-bit literal, or outside the app section.
+At this point the static SEP/capability source was not identified. Later live
+tests (2026-11-29, below) showed that the shared-RAM record at `0x0423B4BC` is
+the source of the A2DP SEP advertisement. The `0x04250370` list remains an
+AVDTP stream-node list, not a static SEP table.
 
 ## Audio codec location
 
@@ -310,16 +323,20 @@ A minimal experiment replaces the LDAC capability with LHDC:
 `r1` is already `1` on every path that reaches this block, so the two 32-bit
 `movw` instructions fit in the same eight bytes as the original `movs` +
 `movw` + `movs`. The rest of the builder and the SEP registration are
-unchanged. This patch has only been assembled and disassembled offline; it has
-not been flashed.
+unchanged. This minimal `movw`-only patch was only assembled and disassembled
+offline; it was not flashed. The separate four-patch test image that was later
+flashed is described below.
 
 ## Live phone-side LHDC hook (2026-11-23)
 
 The OnePlus source-side platform gate is
 `oplus_btif_lhdc_codec_is_supported` in `libbluetooth_jni.so` at
-`0x79D424`. A Vector/LSPosed module at `tools/lsposed_lhdc` patches this
-function in the `com.android.bluetooth` process through `/proc/self/mem`,
-bypassing the Magisk mount namespace. It was verified live:
+`0x79D424`. The first Vector/LSPosed test at `tools/lsposed_lhdc` patched this
+function in the `com.android.bluetooth` process through `/proc/self/mem` as
+root, bypassing the Magisk mount namespace. The current module uses the Java
+interop API and sets `vendor.bluetooth.lhdc_codec.supported=true`; root
+`/proc/self/mem` patching was also used for the live experiments below. The
+gate was verified live:
 
 ```text
 oplus_btif_lhdc_codec_is_supported: platform: a2dp_lhdc_codec.supported = 1
@@ -340,9 +357,10 @@ The stock app-section codec table contains an LHDC V5 CIE at
 ```
 
 `0x082EA980` is a flash alias; writing it through RACE `0x1681` resets the
-headset and the original bytes return. The internal shared-RAM record at
-`0x0423B4BC` is not the actual advertised capability buffer. The phone-side
-builder/parser pair expects the `0D 00 FF ...` form
+headset and the original bytes return. The earlier assumption that the
+shared-RAM record at `0x0423B4BC` was not the advertised capability buffer was
+wrong: later HCI tests showed it is the source of AVDTP capabilities. The
+phone-side builder/parser pair expects the `0D 00 FF ...` form
 (`A2DP_BuildInfoLhdcV5` at `0xA80E7C`, `A2DP_ParseInfoLhdcV5` at `0xA7ED00`).
 
 See `docs/lhdc-phone-hook.md` for the module, tested logs, reverted
@@ -423,8 +441,9 @@ ff 01 0b 3a 05 00 00 35 4c 30 07 11 40 00 02 00 01 00
 This replaces LDAC with LHDC V5 in the A2DP SEP. The image keeps all three
 MOVER targets (`0x13000`, `0x122000`, `0x401000`), updates the section SHA-256
 and container header, and is rejected by the OTA guard if any target enters
-the boot area. It has been validated offline only; no hardware write has been
-performed.
+the boot area. It was validated offline and then flashed; it passed the
+transfer and commit but did not boot. See the status section at the end and
+`docs/postmortem-az100-lhdc-flash.md`.
 
 ## Status after the first hardware test
 

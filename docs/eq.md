@@ -3,16 +3,19 @@
 
 # Custom parametric EQ on Technics / Panasonic Airoha headsets
 
-Date: 2026-11-22
+Date: 2026-11-22 (updated 2026-12-18)
 
-Hardware: Technics EAH-AZ100, both earbuds, firmware `JNZ1ZD 1.030`
-(MAC `BC:3E:0B:20:46:3C`).
+Initial hardware: the original Technics EAH-AZ100
+(`BC:3E:0B:20:46:3C`), both earbuds, firmware `JNZ1ZD 1.030`. The 15-band
+limit, measured presets and app behavior were verified on the replacement unit
+(`BC:3E:0B:35:AD:61` / peer `...AD:52`, stock 1.040).
 
 The stock app exposes 8 graphic sliders, but the firmware PEQ is a parametric
 EQ. There is no need to patch the firmware: the app already sends parametric
-coefficients over RACE, and the device accepts a larger band count than the UI
-shows. A 10-band EQ was generated, sent over SPP, saved to a custom slot, made
-audible, and then restored on the test headset.
+coefficients over RACE, and the device accepts more bands than the UI shows.
+A 10-band EQ was generated, sent over SPP, saved to a custom slot, made
+audible, and restored on the original unit. Later tests confirmed a practical
+limit of 15 bands.
 
 ## 1. Why the app only shows 8 bands
 
@@ -32,8 +35,9 @@ audible, and then restored on the test headset.
 
 Q values are `1, 1, 3, 3, 3, 3.5, 3.5, 3.5, 3.5`, and the default master gain
 is -7.5 dB. The 8 sliders are only a UI simplification; the native PEQ library
-and the RACE command accept arbitrary parametric bands. Nine and ten bands
-were verified on hardware.
+and the RACE command accept a variable number of parametric bands. Nine and
+ten bands were verified first; later tests showed 11-15 bands are accepted and
+16 bands time out (section 3).
 
 ## 2. Data path
 
@@ -179,10 +183,10 @@ On AB158x (`setChipType` in `AirohaPeqMgr`), the PEQ NVDM layout is:
 | `0xE402` | A2DP PEQ group table (11 entries; group index = entry + 1) |
 | `0xE410` | coefficient base; custom slots start at `0xE410 + 28 = 0xE42C` |
 
-The `0xE402` table maps the factory groups to NVDM coefficient keys:
+The stock `0xE402` table maps factory groups to NVDM coefficient keys:
 
-| group | mode | coefficient key | bands |
-|------:|------|----------------:|------:|
+| group | stock mode | coefficient key | stock bands |
+|------:|------------|----------------:|------------:|
 | 1 | Bass enhancer | `0xE410` | 4 |
 | 2 | Clear voice | `0xE411` | 4 |
 | 4 | Bass enhancer 2 | `0xE412` | 5 |
@@ -191,15 +195,18 @@ The `0xE402` table maps the factory groups to NVDM coefficient keys:
 
 The table also contains `0xE414` (7 bands) and `0xE415` (6 bands) at groups
 6/7, but RACE 2304 group 6/7 falls back to 0 on the AZ100; the group 8 entry
-is `0`.
-Factory coefficient values use the same format as custom slots. On firmware
-1.040, `0xE410` (group 1, ANC on) and `0xE411` (group 2, ANC off) now hold the
-measured bilateral Harman 15-band fits (1244 bytes each) on both earbuds.
-They are written with direct 2561 writes using role switch 3287 to reach the
-partner (relay 3329 accepted the earlier 844-byte 10-band values but timed out
-on 1244 bytes). Both groups 1 and 2 were selected and verified; the original
-factory 4-band backup is `work/nv_backup_factory_20261215_233704.json`, and the
-pre-15-band backup is `work/nv_backup_factory15_20261216_000730.json`.
+is `0`. Factory coefficient values use the same format as custom slots. On
+the project's AZ100, `0xE410` (group 1, labeled ANC on) and `0xE411` (group 2,
+labeled ANC off) were overwritten with the measured bilateral Harman 15-band
+fits (1244 bytes each) on both earbuds. They are written with direct 2561
+writes using role switch 3287 to reach the partner (relay 3329 accepted the
+earlier 844-byte 10-band values but timed out on 1244 bytes). Both groups 1
+and 2 were selected and verified. The original factory 4-band backup is
+`work/nv_backup_factory_20261215_233704.json`; the pre-15-band backup is
+`work/nv_backup_factory15_20261216_000730.json`. These December factory
+backups and writes were made on the current replacement unit
+(`BC:3E:0B:35:AD:61`, stock 1.040); the November 2026 slot backups belong to
+the original unit.
 
 15-band fit results (20-12 kHz, LS + 13 peaking + HS, master -7.5 dB):
 - ANC on: fit RMS 0.039 dB / max 0.142 dB; predicted left/right RMS 0.229 /
@@ -240,8 +247,10 @@ Mappings observed on the AZ100:
 | Custom 3         | 11          | stored in `E42E`/`EF02` |
 
 Probing 0..15 on firmware 1.040: 0,1,2,3,4,5,9,10,11 read back as accepted;
-6,7,8 fall back to 0; 12..15 clamp to 11. The five factory groups use firmware
-EQ coefficients and are independent of the three writable custom slots.
+6,7,8 fall back to 0; 12..15 clamp to 11. Groups 1 and 2 use the measured
+15-band coefficients described above; the remaining factory groups still use
+the stock firmware coefficients. They are independent of the three writable
+custom slots.
 
 ## 6. Tooling
 
@@ -317,7 +326,7 @@ python work\nv_restore_backup.py <headset-mac> work\nv_backup_slot3_20261122_221
 
 ## 7. Hardware test record
 
-On EAH-AZ100 `JNZ1ZD 1.030`:
+On the original EAH-AZ100, firmware `JNZ1ZD 1.030`:
 
 - 3-band realtime EQ (low shelf 100 Hz -6 dB, peaking 1 kHz +6 dB Q2, high
   shelf 4 kHz +4 dB) -> RACE 3587 status 0.
@@ -333,6 +342,14 @@ On EAH-AZ100 `JNZ1ZD 1.030`:
   `work/nv_backup_slot3_20261122_221839.json` (764/167 bytes, index 3).
 - Realtime EQ was then restored from the untouched custom-1 coefficients
   (`0xE42C`, 764 bytes) with phase 0; RACE 3587 status 0, group 3.
+
+On the replacement unit, firmware `JNZ1ZE 1.040`:
+
+- realtime 3587 accepted up to 15 bands and rejected 16 by timeout;
+- NVDM 2561 accepted coefficient values up to 15 bands (1244 bytes) and timed
+  out at 16 (1324 bytes);
+- 15-band Harman fits were saved to factory groups 1/2 and custom slots, and
+  the app's bilateral save path was verified.
 
 The firmware-level PEQ accepts up to 15 bands. Larger payloads increase
 transfer time and should be validated incrementally.
@@ -351,14 +368,24 @@ transfer time and should be validated incrementally.
 - Do not write calibration or model keys. The custom-EQ keys are a reversible
   settings layer; calibration writes may not be recoverable without a full
   NVDM/flash backup.
-- The Android app gates realtime Apply to 1.030. NVDM slot writes
-  (`0xE42D`/`0xEF01` and `0xE42E`/`0xEF02`) and group selection were validated
-  on 1.040 with C2/C3; saved slots are usable on both versions.
+- The Android app gates real-time Apply to 1.030. Saved-slot writes (NVDM
+  `0xE42D`/`0xEF01` and `0xE42E`/`0xEF02`, group selection) work on 1.040;
+  both earbuds must be updated and verified (use prefix verification for the
+  1000-byte RACE read limit, and role switch for coefficient blobs over 1000
+  bytes).
+- The app offers `Original`, read-only measured `ANC on`/`ANC off` factory
+  presets, and writable `C1`-`C3` custom slots with 1-15 bands. Factory preset
+  writes and group selection were validated on the replacement 1.040 unit;
+  custom-slot writes were validated on both tested firmware versions.
+- The response chart draws the filter magnitude and the measured reference
+  curves; keep master gain negative to preserve headroom.
 
 ## 9. References
 
-- `tools/peq_math.py` - FOSS biquad, normalization and fixed-point generator
-- `tools/peq_gen.py` - payload generator and CLI
-- `tools/win_eq.py` - SPP sender, slot backup/restore, group selection
-- `docs/protocol.md` - RACE framing and general FOTA protocol
-- `docs/az100-modding.md` - NVDM/PANA settings, including PEQ keys
+- `tools/peq_math.py` — FOSS biquad, normalization and fixed-point generator
+- `tools/peq_gen.py` — payload generator and CLI
+- `tools/win_eq.py` — SPP sender, slot backup/restore, group selection
+- `docs/protocol.md` — RACE framing and general FOTA protocol
+- `docs/az100-modding.md` — NVDM/PANA settings, including PEQ keys
+- `android/app/src/main/java/org/feiudfyg/az100control/PeqEngine.kt` — Kotlin
+  coefficient generator used by the app

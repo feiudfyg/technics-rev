@@ -3,10 +3,17 @@
 
 # LHDC V5 on a third-party AZ100 firmware
 
-Date: 2026-11-22
+Date: 2026-11-22 (status updated 2026-12-18)
 
 Target: Technics EAH-AZ100, Airoha AB1585 (Cortex-M33F + Cadence HiFi5 DSP,
 8 MiB flash), firmware 1.030/1.040.
+
+> **Current result:** the decoder fit and source-side analysis remain valid,
+> but no working LHDC headset has been built. The phone-side gate is removed by
+> the Vector/LSPosed module, and a RAM-only LHDC V5 SEP makes the phone select
+> LHDC V5; the headset still rejects `SET_CONFIG` with `0xC1`. One modified
+> app-only 1.030 image failed to boot after commit and is quarantined. See
+> `docs/a2dp-lhdc-analysis.md` and `docs/postmortem-az100-lhdc-flash.md`.
 
 Short answer: LHDC V5 is now technically feasible. A complete, Apache-2.0
 software decoder exists and is small enough for the AZ100. The hard part is no
@@ -84,7 +91,9 @@ The host/diagnostic file-I/O paths can be compiled out.
   NVDM and FOTA staging `0x084be000` (`0x342000`).
 - AES key/IV and container format; custom images can be decrypted, patched,
   re-encrypted and repacked.
-- A2DP codec descriptor for LHDC V5; no LHDC decoder.
+- A2DP codec descriptor and CIE table entry for LHDC V5; no enabled LHDC
+  decoder path. Later analysis found LHDC helper functions and an exploratory
+  DSP-side `0x4C35` branch, but no decoded audio has been verified.
 - 8 MiB flash is full; no spare executable partition. The large erased area is
   the FOTA staging buffer.
 
@@ -155,7 +164,9 @@ Keep the stock drivers/calibration and inject the decoder:
 
 This is the shortest path to a working single device, but it is brittle: no
 source, fixed addresses, code caves, TWS/clocking, and a bad patch can brick.
-It is best treated as a research/prototype path, not a maintainable product.
+The first modified app-only image failed to boot, likely because the repack
+changed the LZMA property byte; treat the path as a research prototype, not a
+maintainable product, and never flash without a recovery method.
 
 ### C. Full firmware from scratch
 

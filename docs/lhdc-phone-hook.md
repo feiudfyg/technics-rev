@@ -3,11 +3,20 @@
 
 # Phone-side LHDC hook and current blocker
 
-Date: 2026-11-23
+Date: 2026-11-23 (status updated 2026-12-18)
 
-> Current status (2026-12-09): the same module package now also enables LE
-> Audio/LC3. See `docs/leaudio-oneplus.md`. The replacement test unit is
-> `BC:3E:0B:35:AD:61` on stock 1.040; the LHDC MAC below is historical.
+> **Current status:** the same module package (`org.feiudfyg.az100hook`) now
+> also enables LE Audio/LC3; see `docs/leaudio-oneplus.md`. The replacement
+> test unit is `BC:3E:0B:35:AD:61` (peer `...AD:52`) on stock 1.040; the LHDC
+> MAC below is historical.
+>
+> Phone-side LHDC initialization works, and a valid LHDC V5 SEP makes the
+> phone select LHDC V5, but the headset rejects AVDTP `SET_CONFIG` with
+> `0xC1` (INVALID_CODEC_TYPE). No LHDC audio has been decoded. A first modified
+> firmware image did not boot and is quarantined; see
+> `docs/postmortem-az100-lhdc-flash.md`. The sections below are chronological
+> notes from the original unit; earlier conclusions about `0x0423B4BC` were
+> corrected by the 2026-11-29 tests.
 
 Hardware:
 
@@ -29,8 +38,9 @@ A minimal legacy-Xposed module is at `tools/lsposed_lhdc`:
 An earlier version patched `oplus_btif_lhdc_codec_is_supported` (`0x79d424`)
 to `mov w0, #1; ret` through `/proc/self/mem`. That bypassed the Magisk
 mount-namespace problem when run as root, but the module itself gets `EACCES`
-on `/proc/self/mem` on Android 15. The current source uses the Java interop
-API instead.
+on `/proc/self/mem` on Android 15. The current source uses the Java interop API
+and `SystemProperties.set("vendor.bluetooth.lhdc_codec.supported", "true")`
+instead.
 
 Verified after restarting Bluetooth:
 
@@ -45,7 +55,7 @@ init: initialized Source codec LHDC V3, idx 18
 The module does not need YukiHookAPI. YukiHookAPI would only remove Java
 boilerplate; the check is a native function.
 
-## Why LHDC is still not selectable
+## Initial 2026-11-23 findings (historical)
 
 With the module active, the phone's local codec list contains LHDC V3/V5 but
 `mCodecsSelectableCapabilities` still contains only AAC/SBC (or LDAC/AAC/SBC
@@ -58,10 +68,12 @@ Observed stock AZ100 A2DP record in shared RAM:
 0x0423B4BC: ff 01 08 2d 01 00 00 aa 00 3c 07 00   (LDAC)
 ```
 
-Patching this to LHDC does change what the phone reports as remote SEPs, but
-the phone does not add LHDC to its selectable list. This record appears to be
-an internal Airoha structure, not the actual capability buffer sent to the
-phone.
+Patching this 10-byte LHDC record changed what the phone reported as remote
+SEPs at the time, but the phone did not add LHDC to its selectable list. It was
+initially assumed to be an internal Airoha structure rather than the advertised
+capability buffer. **Correction:** the 2026-11-29 tests below showed that
+`0x0423B4BC` is the advertised SEP record; the 10-byte codec-info form was
+rejected by the phone parser, and an 11-byte form with LOSC 13 is required.
 
 Other RAM records:
 
@@ -164,31 +176,47 @@ init; neither was left active.
   readback. During the next A2DP connection the phone's selectable list still
   contained only AAC/SBC (LHDC was not advertised as a usable remote SEP).
   Restoring `0x0423B4BC` to LDAC immediately restored LDAC selectability.
-- Therefore the phone-side whitelist is working, but `0x0423B4BC` is not the
-  real AVDTP SEP capability buffer used for the connection. The remaining
-  blocker is the headset-side SEP/registration path, not the OnePlus gate.
+- At this point the 10-byte LHDC record was still not accepted as a usable
+  remote SEP. Later HCI captures (2026-11-29 evening, below) showed that
+  `0x0423B4BC` is the advertised SEP source and that the correct 11-byte
+  LHDC V5 codec-info form is accepted by the phone. The remaining blocker is
+  the headset's `SET_CONFIG` validation/decoder path, not the OnePlus gate.
 
-## Current state
+## Later findings and current state (2026-12-18)
 
-- Phone module is installed; direct interop add is proven. The temporary
-  `lhdcprop` and `lhdcprop3` KernelSU modules were removed.
-- Phone and headset are back on LDAC 96 kHz / 32-bit. The headset SEP was
-  restored to `ff01082d010000aa003c0700000002000100`.
-- Headset app table and SEP are intact; no firmware was flashed in this phase.
-- No production LHDC audio has been verified.
+- The phone-side whitelist and platform gate are working: the module adds the
+  interop record and sets `vendor.bluetooth.lhdc_codec.supported=true`, and the
+  phone initializes its local LHDC V3/V5 codecs.
+- With the 11-byte LHDC V5 SEP at `0x0423B4BC`
+  (`ff 01 0b 3a 05 00 00 35 4c ...`), HCI showed the headset advertising
+  `0D 00 FF 3A 05 00 00 35 4C ...`; the phone selected LHDC V5 and sent
+  `AVDTP_SET_CONFIGURATION`. The headset answered with error `0xC1`
+  (INVALID_CODEC_TYPE) and closed the stream.
+- Static analysis found the ARM validation stubs that produce `0xC1`:
+  `0x08226F38` dispatches vendor codecs, and `0x0817F3CC` / `0x0817F3E8`
+  return 0 for unknown vendor IDs. The stock firmware contains LHDC helper
+  functions and an exploratory DSP-side `0x4C35` branch, but decoding is not
+  proven. See `docs/a2dp-lhdc-analysis.md`.
+- An app-only 1.030 image that replaced LDAC with LHDC V5 was flashed and did
+  not boot. The likely cause is the repacked LZMA property byte; the image is
+  quarantined and must not be flashed.
+- Temporary KernelSU property modules were removed. RAM patches are reverted
+  by reconnecting or restarting Bluetooth. The current replacement headset is
+  on stock 1.040 and the phone is back on classic LDAC.
+- No LHDC audio has been produced end-to-end.
 
 ## Next work
 
-1. Locate the real AVDTP SEP capability buffer on the headset, not the
-   `0x0423B4BC` internal record. The phone-side parser expects the
-   `0D 00 FF ...` form; a valid LHDC V5 CIE is 14 bytes.
-2. Find the ARM app-section code that registers the SEP. The static table at
-   `0x082EA980` has no direct code xref in the 1.030 app section; check
-   computed/relative references and the DSP/shared-RAM path.
-3. If no RAM shadow exists, build a modified app section offline, update its
-   SHA-256 in the container, and validate the section chain before any flash.
-4. Use a phone-side parser patch only as a last resort; it would make the phone
-   select LHDC but would not make the headset decode it.
+1. Determine whether the ARM `0x0817F3CC` / `0x0817F3E8` validation and
+   `SET_CONFIG` copy can be patched at runtime or in a recoverable image, and
+   whether the DSP `0x4C35` branch feeds a real decoder or only logging.
+2. If a firmware test is attempted again, first repack the unmodified stock
+   image with the exact pipeline and verify that it boots. Keep the stock LZMA
+   properties (`0x5d`) and test one patch at a time with a hardware recovery
+   path available.
+3. Use a phone-side parser patch only as a last resort; it can make the phone
+   select LHDC but cannot make the headset decode it.
 
 Safety: modified firmware can brick the headset or break A2DP. Keep the stock
-1.030/1.040 images and do not interrupt a transfer.
+1.030/1.040 images, never flash the quarantined test image, and do not
+interrupt a transfer.

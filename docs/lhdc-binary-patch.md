@@ -3,12 +3,18 @@
 
 # LHDC binary-patch plan: AZ100 + OnePlus Ace 5
 
-Date: 2026-11-22
+Date: 2026-11-22 (status updated 2026-12-18)
 
 > **Update:** live phone testing and IDA analysis are recorded in
-> `docs/a2dp-lhdc-analysis.md`. The stock firmware does not advertise LHDC;
-> the CIE is at VA `0x082EA991` (file offset `0x1C8991`), and the A2DP option
-> builder at `0x0817F294` has no LHDC branch.
+> `docs/a2dp-lhdc-analysis.md` and `docs/lhdc-phone-hook.md`. The stock
+> firmware does not advertise LHDC; the CIE is at VA `0x082EA991` (file offset
+> `0x1C8991`), and the A2DP option builder at `0x0817F294` has no LHDC branch.
+>
+> **Current result:** a RAM-only LHDC V5 SEP makes the phone select LHDC V5,
+> but the headset rejects `SET_CONFIG` with `0xC1`. The first app-only 1.030
+> test image (section 6) passed offline and OTA checks, was committed, and did
+> not boot. It is quarantined; do not flash it. The replacement unit is
+> `BC:3E:0B:35:AD:61` on stock 1.040. No LHDC audio decode has been verified.
 
 Source device: OnePlus Ace 5 (PKG110), Android 15 / ColorOS 15. Official
 specification lists **LHDC 5.0**; developer options expose LHDC. This matches
@@ -112,10 +118,15 @@ The 2026-11-22 IDA pass has already covered the first items. Use
 3. `A2DP_OPTION` is read/written by `0x081F0088` / `0x081F0030`. The builder
    `0x0817F294` creates 18-byte records at `0x0423B498` for SBC/AAC/LDAC only.
    LHDC has no branch and no xrefs.
-4. Find the AVDTP SEP consumer for the `0x0423B498` records and the A2DP
-   encoded-frame dispatch. The stock image has no LHDC decoder.
+4. **Superseded by live tests:** the advertised SEP comes from the shared-RAM
+   record at `0x0423B4BC`; an 11-byte LHDC V5 record made the phone select
+   LHDC V5, but the headset's SET_CONFIG validation at `0x08226F38` /
+   `0x0817F3CC` / `0x0817F3E8` returned `0xC1`. See
+   `docs/a2dp-lhdc-analysis.md` for the recorded addresses and the current
+   blocker.
 5. Build an advertise-only patch first, then a frame-logging hook, before
-   attempting audio decode or TWS.
+   attempting audio decode or TWS; any future image must first pass a
+   stock-repack boot test.
 
 ## 5. Risks
 
@@ -162,8 +173,8 @@ does not reach the vendor record. The stock LDAC record is replaced, so this
 is an experiment rather than a dual-codec image.
 
 The image passed offline container checks and the OTA preflight, but the
-headset did not boot after commit. SPP and BLE never returned; the device was
-sent for warranty service. The image is quarantined and must not be flashed.
-The likely cause is the non-stock LZMA properties (`0x2d` instead of stock
-`0x5d`) in the repacked container. See
-`docs/postmortem-az100-lhdc-flash.md`.
+headset did not boot after commit. SPP and BLE never returned; the original
+unit was replaced under warranty, and the current unit is `BC:3E:0B:35:AD:61`
+on stock 1.040. The image is quarantined and must not be flashed. The likely
+cause is the non-stock LZMA properties (`0x2d` instead of stock `0x5d`) in the
+repacked container. See `docs/postmortem-az100-lhdc-flash.md`.

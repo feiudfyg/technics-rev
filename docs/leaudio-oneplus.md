@@ -11,7 +11,8 @@ vendor interop whitelist and a disabled default policy. The gates can be
 removed at runtime with the existing Vector/LSPosed module
 `org.feiudfyg.az100hook`; no vendor partition or firmware modification is needed.
 
-On 2026-12-09 the headset negotiated LE Audio and the phone reported:
+On 2026-12-09 the replacement EAH-AZ100 negotiated LE Audio and the phone
+reported:
 
 - `LE Audio sink device addr=... now available`
 - `LE Audio source device addr=... now available`
@@ -177,7 +178,7 @@ main address prefix (first 15 characters) while LE Audio or repair is active.
 
 Hardware verification:
 
-- 2026-12-09: the original `repair=true` flow verified both directions,
+- 2026-12-09: the earlier `repair=true` flow verified both directions,
   auto-paired the peer, produced stereo LC3 with two CISes, and restored
   A2DP/HFP plus system battery.
 - 2026-12-11: with headset PANA GET 89 still `1` in classic LDAC mode, the
@@ -237,12 +238,11 @@ path after reinstall, update only that module's `apk_path` in
   classic mode, and `BatteryService` logs `Remote does not have Battery UUID`.
   Disabling LE Audio/CSIP also drops the BATTERY profile policy to 0. The
   module now restores BATTERY policy to 100 and explicitly connects HFP after
-  a classic repair. Verified in system Bluetooth settings:
-  `使用中，电量：100%`.
+  a classic repair. System Bluetooth settings showed "In use, battery: 100%".
 - In LC3 mode the AZ100 does advertise Battery Service (`180F`). Restoring the
   BATTERY policy is enough for `BatteryService` to connect to both `AD:61` and
-  `AD:52`; system Bluetooth settings then shows `LC3` plus
-  `使用中，电量：100%`. This was verified on 2026-12-10. The earlier missing
+  `AD:52`; system Bluetooth settings then showed `LC3` plus
+  "In use, battery: 100%". This was verified on 2026-12-10. The earlier missing
   LC3 battery was caused by the module leaving BATTERY policy at 0, not by a
   headset limitation.
 - The phone's second LE address for the peer earbud is

@@ -3,9 +3,11 @@
 
 # Flash free space and LHDC / aptX feasibility
 
-Date: 2026-11-22
+Date: 2026-11-22 (status updated 2026-12-18)
 
-Hardware: Technics EAH-AZ100, firmware `JNZ1ZD 1.030` and `JNZ1ZE 1.040`.
+Hardware: the original Technics EAH-AZ100 (`BC:3E:0B:20:46:3C`), firmware
+`JNZ1ZD 1.030` and `JNZ1ZE 1.040`. Later LHDC/LE Audio work uses the
+replacement unit (`BC:3E:0B:35:AD:61` / peer `...AD:52`, stock 1.040).
 
 Short answer: there is some erased space, but no spare executable partition.
 LHDC/aptX cannot be enabled by a setting or a small patch with the current
@@ -104,7 +106,11 @@ LHDC: vendor_id 0x0000053A, codec_id 0x4C35
 The LHDC descriptor exists in both 1.030 and 1.040, with a slightly different
 capability byte. It proves the SDK knows how to describe/parse an LHDC vendor
 codec; it does not prove an LHDC decoder is present or enabled. No LHDC
-decoder symbols, Savitech strings or LHDC A2DP option are present.
+decoder symbols, Savitech strings or LHDC A2DP option are present. Later
+analysis found LHDC helper functions in the ARM app and an exploratory
+`0x4C35` branch in the DSP section, but the ARM SET_CONFIG path still rejects
+LHDC with `0xC1` and no LHDC audio decode has been verified; see
+`docs/a2dp-lhdc-analysis.md`.
 
 The app is consistent with this:
 
@@ -152,8 +158,9 @@ place for it:
 
 A firmware rebuild could shrink or relocate assets, but that is a full vendor
 SDK integration task, not a settings mod. It also carries the usual FOTA/brick
-risk, and the device's secure-boot/rollback behavior for modified images is
-still unverified.
+risk. One modified app-only image was committed and failed to boot; the likely
+cause is non-stock LZMA properties in the repack, and the image is quarantined.
+See `docs/postmortem-az100-lhdc-flash.md`.
 
 ## 5. Practical recommendation
 
@@ -173,7 +180,7 @@ still unverified.
 rg -a -i "LHDC|aptX|LDAC|Savitech|Qualcomm" work\dump\flash_1.030_full.bin
 
 # Decrypted sections
-py -3.14 tools\fw_package.py firmware\EAH-AZ100_SW1.030_market_release.bin `
+python tools\fw_package.py firmware\EAH-AZ100_SW1.030_market_release.bin `
   --decrypt --key 61736e793578747378627662367a6971 `
   --iv 6e7437396c773774706d64373071736f `
   --out work\dump\az100_1030.raw --extract work\dump\az100_1030_sections

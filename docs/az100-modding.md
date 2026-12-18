@@ -3,9 +3,12 @@
 
 # EAH-AZ100 firmware and settings modding notes
 
-Date: 2026-11-22
+Date: 2026-11-22 (status updated 2026-12-18)
 
-Hardware: Technics EAH-AZ100, both earbuds, firmware `JNZ1ZD 1.030`.
+Hardware: the original Technics EAH-AZ100 (`BC:3E:0B:20:46:3C`, both earbuds,
+firmware `JNZ1ZD 1.030`). Live tests were later repeated on the replacement
+unit (`BC:3E:0B:35:AD:61` / peer `...AD:52`, stock 1.040); its NVDM settings
+and calibration data are separate.
 
 This note is based on a full 8 MiB flash dump, the decrypted 1.030/1.040
 firmware, the v5.0.1 APK, and live RACE reads/writes over SPP and BLE GATT.
@@ -304,8 +307,11 @@ Changing them is not reversible without a full NVDM/flash backup.
 
 The container has no RSA/ECDSA signature; it carries SHA-256 section hashes.
 With the recovered key/IV it is possible to decrypt, patch, recompress,
-re-encrypt and recompute the header hashes. A modified image has **not** been
-flashed, so bootloader secure-boot/rollback behavior is still unverified.
+re-encrypt and recompute the header hashes. One modified app-only image was
+flashed on 2026-11-30 and did not boot. The likely cause is the non-stock LZMA
+property byte used during repacking; the image is quarantined and bootloader
+behavior for modified images remains unproven. See
+`docs/postmortem-az100-lhdc-flash.md`.
 
 Potentially interesting code/data targets:
 
@@ -320,8 +326,9 @@ Potentially interesting code/data targets:
 - **DSP/ANC/PEQ data** in sections 2/9. This is the place for custom ANC or EQ
   tuning, but it needs the DSP toolchain and acoustic measurement; a bad image
   can brick or produce unsafe output. For EQ specifically, firmware patching is
-  not needed: the runtime PEQ accepts at least 10 parametric bands, and custom
-  coefficients can be saved to NVDM slots. See `docs/eq.md`.
+  not needed: the runtime PEQ accepts up to 15 parametric bands, and custom
+  coefficients can be saved to NVDM slots. The app and tools include a FOSS
+  coefficient generator. See `docs/eq.md`.
 - **Bootloader version/rollback logic**. 1.030 is accepted over 1.040, so a
   rollback check is weak or absent. Keeping 1.030 also keeps `0x1680` and full
   `1027` reads; patching 1.040 to restore them is possible but not worth it.
@@ -334,10 +341,14 @@ experimental.
 
 ## 7. Recovery notes
 
-- A full 8 MiB flash dump and a 1.030 package are cached locally.
+- A full 8 MiB flash dump and a 1.030 package are cached locally. The flash
+  dump and `work/recovery` NVDM snapshots were captured from the original unit;
+  the vendor firmware package is model-generic, while the replacement unit has
+  distinct NVDM and calibration data.
 - NVDM is small (`0x10000` current + `0x30000` backup); dump it before any
   calibration write.
-- The FOTA path can restore 1.030/1.040, but it cannot restore a damaged
-  bootloader.
+- The FOTA path can restore stock 1.030/1.040 while the bootloader and SPP are
+  reachable. It cannot recover a unit that no longer exposes SPP/BLE, and it
+  cannot restore a damaged bootloader.
 - Do not interrupt a commit. Keep the earbuds charged and disconnect phones
   and other audio links first.
