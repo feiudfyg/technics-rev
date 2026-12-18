@@ -10,7 +10,8 @@ Date: 2026-11-30
 The headset accepted the FOTA transfer and commit, but did not return to a
 bootable state. It is no longer visible over SPP or BLE after power cycling
 and was sent to Panasonic service under warranty. No further hardware writes
-were attempted.
+were attempted. The unit was replaced; the current headset is the replacement
+at `BC:3E:0B:35:AD:61` on stock 1.040.
 
 The test image is quarantined:
 
@@ -70,11 +71,13 @@ Secondary possibilities:
 4. Keep a hardware recovery path for the app section; a bad app can remove the
    SPP service even when the bootloader itself is intact.
 5. Do not treat a successful `commit` response as proof that the new app
-   boots.
+   boots; the modified image was accepted by the transfer protocol and still
+   failed to start.
 
-## Current recovery assets
+## Recovery assets for the original unit
 
-The local recovery kit remains valid:
+The local recovery kit remains valid for the original unit's 1.030 baseline;
+the replacement unit has its own NVDM and calibration data:
 
 - `firmware/EAH-AZ100_SW1.030_market_release.bin`
 - `firmware/EAH-AZ100_SW1.040_market_release.bin`
@@ -86,6 +89,6 @@ The local recovery kit remains valid:
 
 The stock app section is in
 `work/dump/EAH-AZ100_1.030.sections/section_01_src000e5000_dst00122000.bin`.
-If the device is repaired or opened later, restoring only the app region
-`0x122000..0x352000` preserves the bootloader, partition table, calibration
-and NVDM. A raw restore requires UART/SPI access; OTA is not available.
+Restoring only the app region `0x122000..0x352000` would preserve the
+bootloader, partition table, calibration and NVDM, but requires UART/SPI
+access; OTA is not available when SPP and BLE do not come up.

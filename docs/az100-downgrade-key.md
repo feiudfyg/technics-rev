@@ -5,8 +5,9 @@
 
 Date: 2026-11-22
 
-Hardware: Technics EAH-AZ100, both earbuds, over Classic Bluetooth SPP.
-Initial firmware: `JNZ1ZE 1.040`.
+Hardware: the original Technics EAH-AZ100 (`BC:3E:0B:20:46:3C`), both earbuds,
+over Classic Bluetooth SPP. Initial firmware: `JNZ1ZE 1.040`. The old MAC is
+historical; the current replacement unit is `BC:3E:0B:35:AD:61` on stock 1.040.
 
 This test was done on owned hardware. The downgrade and the read probes are
 safe only if the transfer is not interrupted; a failed commit can brick the
@@ -40,7 +41,7 @@ Preflight and update:
 ```powershell
 python tools\win_ota.py update `
   --mac <headset-mac> `
-  --file work\firmware\EAH-AZ100_SW1.030_market_release.bin `
+  --file firmware\EAH-AZ100_SW1.030_market_release.bin `
   --model EAH-AZ100 --expect-version 1.030 --crc 245b7819 `
   --min-battery 70 --yes
 ```
@@ -135,6 +136,9 @@ at the beginning of the logical image.
 - A user who can flash 1.030 can read the bootloader and recover the key.
 - The container has no RSA/ECDSA signature. With the key it is possible to
   decrypt, modify, recompress, re-encrypt and update the header hashes.
-- Whether the device accepts a modified image is still unknown. Rollback,
-  secure-boot and image-format checks may exist outside the container.
-- Do not flash a modified image without a recovery path.
+- One modified app-only image was later committed and did not boot. The likely
+  cause is that repacking changed the LZMA properties from stock `0x5d` to
+  `0x2d`; the exact boot-time rejection is unconfirmed. The image is
+  quarantined. See `docs/postmortem-az100-lhdc-flash.md`.
+- Rollback, secure-boot and image-format checks may exist outside the
+  container. Do not flash a modified image without a recovery path.

@@ -60,13 +60,17 @@ start the FOTA manager. This is why the Windows PoC only needs RFCOMM.
 
 ## Native libraries
 
-The native libraries are for ANC, PEQ, logging and similar features. FOTA
-framing, state handling and download logic are Java. `liblinker`'s
-`GeneralHost` wraps the transport but still sends raw RACE frames.
+The stock APK's native libraries are for ANC, PEQ, logging and similar
+features. FOTA framing, state handling and download logic are Java.
+`liblinker`'s `GeneralHost` wraps the transport but still sends raw RACE
+frames. This repository replaces the vendor PEQ library with the FOSS
+coefficient generator in `tools/peq_math.py` and the app's `PeqEngine.kt`; see
+`docs/eq.md`.
 
 ## Reproducibility
 
 The Python tooling in `tools/` reimplements the observed framing and sequence.
 `tools/probe_live.py` dumps raw replies, which is useful when a new firmware or
 model changes the response layout. The Windows RFCOMM bridge lives in
-`tools/RfcommBridge`.
+`tools/RfcommBridge`; protocol details are in `docs/protocol.md` and the
+metadata/download flow in `docs/firmware.md`.

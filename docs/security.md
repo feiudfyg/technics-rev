@@ -20,10 +20,14 @@ below; it is not a cloud credential.
 
 ## Firmware package
 
-- The app verifies `sha256(file[0x100:])` against the 32-byte header and,
-  optionally, CRC32 against the XML.
+- The stock app verifies `sha256(file[0x100:])` against the 32-byte header.
+  It does not verify the XML CRC32 during download, and it does not parse or
+  decrypt the TLV payload. This repository's Android updater and tools
+  additionally check expected size, CRC32 and whole-file SHA-256 before
+  writing.
 - The metadata XML is not signed.
-- The app does not verify a firmware signature before transfer.
+- Neither the stock app nor the device container carries a firmware signature
+  that the app verifies before transfer.
 - A local MITM with a trusted certificate, or a modified app, could therefore
   serve a different package that passes the header hash/CRC checks.
 - All current packages use `LZMA_AES`: the firmware blob is AES-CBC encrypted
@@ -79,4 +83,6 @@ SoC may enforce its own signature, version or image-format checks.
 
 Only update hardware you own. Verify model, version, package hashes and battery
 state before writing. The unmodified OTA path has been validated on an
-EAH-AZ100; modified containers have not been tested.
+EAH-AZ100. One modified app-only test image was committed and did not boot;
+it is quarantined and must not be flashed. See
+`docs/postmortem-az100-lhdc-flash.md`.

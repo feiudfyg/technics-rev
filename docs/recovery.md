@@ -3,18 +3,21 @@
 
 # EAH-AZ100 recovery preparation
 
-This is the recovery material for the owned EAH-AZ100 on firmware 1.030. It was
-initially read-only preparation.
+This is the recovery material prepared for the original EAH-AZ100 on firmware
+1.030. The stock images, flash dump, bootloader, partition table and NVDM
+images remain the valid baseline.
 
-> **Status 2026-11-30:** an app-only LHDC test image was flashed and committed,
-> but the headset did not boot afterwards. SPP and BLE did not return, and the
-> unit was sent to Panasonic service under warranty. Do not flash the test
-> image. The stock images and recovery files below remain the valid baseline.
-> See `docs/postmortem-az100-lhdc-flash.md`.
+> **Status 2026-12-18:** on 2026-11-30 an app-only LHDC test image was flashed
+> and committed on the original unit (`BC:3E:0B:20:46:3C`). The headset did
+> not boot afterward; SPP and BLE did not return and power cycles did not
+> recover it. It was sent to Panasonic service under warranty and was replaced.
+> The current headset is the replacement unit at `BC:3E:0B:35:AD:61` (CSIP peer
+> `BC:3E:0B:35:AD:52`) on stock 1.040. Do not flash the quarantined test image;
+> see `docs/postmortem-az100-lhdc-flash.md`.
 
 ## Pre-test good state
 
-2026-11-29 readout:
+2026-11-29 readout on the original unit:
 
 ```text
 agent:        right
@@ -25,8 +28,9 @@ FOTA staging: storage 0, 0x004BE000 / 0x341000 on both sides
 phone codec:  LDAC 96 kHz / 32-bit
 ```
 
-The headset was left with the stock 1.030 application and bootloader. The
-customer NVDM settings were restored after the LHDC experiments.
+The original unit had stock 1.030 application and bootloader before the
+modified-image test. Its customer NVDM settings had been restored after the
+earlier LHDC experiments.
 
 ## Local recovery kit
 
@@ -51,18 +55,18 @@ python tools\recovery_check.py
 The expected output ends with `recovery kit OK`.
 
 The full flash dump is an archival image. The current OTA tool does not restore
-raw flash; it can only send a stock FOTA container through the bootloader. A
-raw flash restore would require a hardware programmer.
+raw flash; it only sends a stock FOTA container through the bootloader. A raw
+flash restore requires a hardware programmer.
 
 The 1.030 bootloader contains `bl_fota_process`,
 `fota_first_bootup_flag_is_set`, `Begin FOTA upgrade` and
-`FOTA upgrade complete`; the staged-package path is in the bootloader, before
+`FOTA upgrade complete`; the staged-package path is in the bootloader before
 jumping to the application. That is the intended recovery layer. Do not modify
 the bootloader or its flags during app-section tests.
 
 ## Bootloader write guard
 
-`fw_package.py` and `win_ota.py` now reject any package whose MOVER_INFO
+`fw_package.py` and `win_ota.py` reject any package whose `MOVER_INFO`
 destination overlaps the partition table or bootloader. The blocked ranges are:
 
 ```text
@@ -74,7 +78,7 @@ The normal 1.030/1.040 packages target `0x13000`, `0x122000` and `0x401000`,
 so they pass. `win_ota.py update --preflight` prints the targets and fails
 before connecting to the headset if a target is in the boot area. The live
 FOTA partition reported by the headset is also checked before any erase or
-program command. A deliberately corrupted test package is rejected:
+program command. The deliberately corrupted test package is rejected:
 
 ```text
 ERRORS:
@@ -82,18 +86,22 @@ ERRORS:
     (blocked range 0x00000000..0x00013000)
 ```
 
-## Before any patched-firmware flash
+## Before flashing a modified image
+
+Only applicable if a new test is ever attempted after a recovery path is
+available.
 
 1. Run `python tools\recovery_check.py`.
 2. Disconnect the phone from the headset and close other Bluetooth apps; leave
    Windows as the only SPP client.
 3. Keep the headset out of the case and close to the PC, with both earbuds
    powered. Charge both sides to at least 80%.
-4. Run the stock recovery command in preflight mode first:
+4. Run the stock package command in preflight mode first, using the current
+   headset MAC (the old `BC:3E:0B:20:46:3C` is historical):
 
 ```powershell
 python tools\win_ota.py update `
-  --mac BC:3E:0B:20:46:3C `
+  --mac <headset-mac> `
   --file firmware\EAH-AZ100_SW1.030_market_release.bin `
   --crc 245b7819 --model EAH-AZ100 --expect-version 1.030 `
   --min-battery 70 --preflight
@@ -105,29 +113,30 @@ python tools\win_ota.py update `
 
 ## If a test image does not boot or A2DP breaks
 
-1. Power-cycle both earbuds; put them back near the PC.
-2. Reconnect SPP on Windows and run the same stock 1.030 command without
-   `--preflight` (and with `--yes` once the checks pass):
+1. Power-cycle both earbuds and put them near the PC.
+2. If SPP still comes up, reconnect on Windows and run the stock 1.030 or 1.040
+   command without `--preflight` (add `--yes` once the checks pass):
 
 ```powershell
 python tools\win_ota.py update `
-  --mac BC:3E:0B:20:46:3C `
+  --mac <headset-mac> `
   --file firmware\EAH-AZ100_SW1.030_market_release.bin `
   --crc 245b7819 --model EAH-AZ100 --expect-version 1.030 `
   --min-battery 70 --yes
 ```
 
-3. Allow the TWS role switch and reconnect. The operation is successful only
-   when both sides report `JNZ1ZD 1.030` and state `257/257`:
+3. Allow the TWS role switch and reconnect. Success requires both sides to
+   report the expected version and state `257/257`:
 
 ```powershell
-python tools\win_ota.py query --mac BC:3E:0B:20:46:3C
+python tools\win_ota.py query --mac <headset-mac>
 ```
 
-4. If SPP cannot connect, do not keep retrying indefinitely. Power-cycle the
-   headset, remove the phone's Bluetooth connection and retry. If the
-   bootloader itself is damaged, only a hardware flash using the full dump can
-   recover it; that is not supported by the current tools.
+4. If SPP and BLE do not return, OTA recovery is not possible. This is what
+   happened after the 2026-11-30 modified-image test: the device never
+   re-advertised SPP or BLE, so no host-side tool could reach the bootloader.
+   Only a hardware flash using the full dump can recover such a unit, and that
+   requires UART/SPI access and is not supported by the current tools.
 
 The app section is the only intended patch target. The bootloader, partition
-table and NVDM regions should not be touched by the OTA test.
+table and NVDM regions must not be touched by an OTA test.

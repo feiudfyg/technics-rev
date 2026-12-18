@@ -5,8 +5,9 @@
 
 Date: 2026-11-22
 
-Hardware: Technics EAH-AZ100, both earbuds, connected to Windows over Classic
-Bluetooth SPP.
+Hardware: the original Technics EAH-AZ100 (`BC:3E:0B:20:46:3C`), both earbuds,
+connected to Windows over Classic Bluetooth SPP. The current replacement unit
+is `BC:3E:0B:35:AD:61` on stock 1.040.
 
 Firmware:
 

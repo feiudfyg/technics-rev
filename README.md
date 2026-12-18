@@ -4,102 +4,82 @@
 # Technics Audio Connect reverse engineering
 
 Research project for the firmware acquisition and OTA flow used by the
-Panasonic/Technics Audio Connect Android app (`com.panasonic.technicsaudioconnect`)
-with Airoha-based headphones.
+Panasonic/Technics Audio Connect Android app
+(`com.panasonic.technicsaudioconnect`) with Airoha-based headphones.
+
+The repository also contains the **AZ100 Control** Android app, Windows RACE,
+OTA and parametric-EQ tools, and protocol/firmware notes for the Technics
+EAH-AZ100.
+
+## Current status (2026-12-18)
+
+- **Headset:** the current unit is an EAH-AZ100 at `BC:3E:0B:35:AD:61` with
+  CSIP peer `BC:3E:0B:35:AD:52`, running stock `JNZ1ZE 1.040`. The original
+  unit (`BC:3E:0B:20:46:3C`) was used for the 1.030/1.040 OTA, downgrade,
+  flash-dump and EQ experiments; it did not boot after a modified LHDC test
+  image and was replaced under warranty. Other notes use that old address only
+  for historical test records.
+- **Firmware:** stock 1.040 reflash, 1.040-to-1.030 downgrade and the TWS
+  two-pass OTA flow were verified with `tools/win_ota.py`. The AES key/IV was
+  recovered from the 1.030 bootloader and decrypts both 1.030 and 1.040.
+  One modified app-only image was committed but did not boot; it is quarantined
+  and must not be flashed. See `docs/postmortem-az100-lhdc-flash.md`.
+- **Parametric EQ:** the stock UI shows eight sliders, while the firmware PEQ
+  accepts up to 15 parametric bands. The pure-Python and Kotlin coefficient
+  generators reproduce the vendor library output byte-for-byte. The measured
+  bilateral 15-band Harman fits for ANC on/off are stored in factory groups 1
+  and 2; custom slots 1-3 are editable. No firmware modification is needed for
+  EQ.
+- **Android app:** `org.feiudfyg.az100control` is a Material 3 controller with
+  the EQ tools, measured response chart, official firmware/voice downloads, and
+  AAC/LDAC/SBC/LC3 connection controls.
+- **LE Audio:** the OnePlus Ace 5 hardware and stack support LE Audio, and the
+  Vector/LSPosed module `org.feiudfyg.az100hook` enables stereo LC3. With the
+  headset kept at PANA `LE_AUDIO=1`, LC3 and classic LDAC switch without
+  re-pairing; a one-time repair path handles a headset still in classic-only
+  mode. See `docs/leaudio-oneplus.md`.
+- **LHDC:** the phone-side platform gate is bypassed by the same module, and a
+  RAM-only headset SEP patch makes the phone select LHDC V5. The headset still
+  rejects `SET_CONFIG` with AVDTP error `0xC1`; no LHDC audio has been decoded.
+  The first firmware attempt failed to boot. See
+  `docs/a2dp-lhdc-analysis.md` and `docs/lhdc-binary-patch.md`.
 
 ## License
 
-Original code and documentation in this repository are licensed under the
-**GNU Affero General Public License v3.0 or later** (`AGPL-3.0-or-later`).
-If you modify and distribute the work, or make it available over a network,
-you must provide the corresponding source code under the same license.
+Original code, documentation, and measurement/preset data in this repository
+are licensed under the **GNU Affero General Public License v3.0 or later**
+(`AGPL-3.0-or-later`). If you modify and distribute the work, or make it
+available over a network, you must provide the corresponding source code under
+the same license.
 
-Panasonic CA certificates, Gradle wrapper, third-party dependencies, and
+Panasonic CA certificates, the Gradle wrapper, third-party dependencies, and
 untracked firmware binaries are not covered by this license. See `LICENSE` and
 `THIRD_PARTY_NOTICES.md`.
 
-Status: read-only RACE queries and a full TWS reflash of EAH-AZ100 1.040 have
-been verified on real hardware. The first transfer needed the partner
-role-switch recovery path; the second pass committed successfully. See
-`docs/az100-ota-test.md`.
-
-A 1.030 downgrade was also verified. On 1.030, RACE `0x1680` and full-flash
-`1027` reads work again; this exposed the hardcoded AES key/IV in the
-bootloader. The same key decrypts both 1.030 and 1.040 packages. See
-`docs/az100-downgrade-key.md`.
-
-A full 8 MiB flash dump is cached locally. The customer settings are stored in
-NVDM and exposed through PANA RACE commands; volume cap, multipoint and LE
-Audio writes have been tested and reverted. See `docs/az100-modding.md`.
-
-LE Audio is supported by the OnePlus Ace 5 hardware and ColorOS Bluetooth
-stack, but the vendor gates the per-device UUID and connection policy. The
-Vector/LSPosed module now adds the vendor interop entry and brings up a
-working LC3 link with the EAH-AZ100. See `docs/leaudio-oneplus.md`.
-
-Phone-side LHDC work is in progress. A Vector/LSPosed module patches the native
-`oplus_btif_lhdc_codec_is_supported` gate in `com.android.bluetooth` and makes
-the phone initialize LHDC V3/V5. The headset's `0xC1` SET_CONFIG rejection is
-traced to the ARM vendor-codec validator. A first app-only 1.030 image
-replaced the LDAC SEP with LHDC V5, but it did not boot after commit and the
-unit was sent for warranty service. The image is quarantined; see
-`docs/postmortem-az100-lhdc-flash.md`. Do not flash it.
-
-The stock firmware and NVDM recovery images are described in
-`docs/recovery.md` before any patched-firmware flash. The package and OTA tools
-reject any MOVER_INFO target in the partition-table/bootloader ranges
-`0x0..0x13000` or `0x08000000..0x08013000`.
-
-## Android controller app
-
-The `android/` project is a personal Material 3 controller for the EAH-AZ100.
-It includes the RACE/PANA controls, parametric EQ (up to 15 bands) with a
-FOSS coefficient generator, and an Updates tab that downloads the official
-stock 1.030 firmware and Japanese voice-guidance package from Panasonic's
-server. Each
-download is checked against its expected size, CRC32 and SHA-256 hashes before
-the TWS FOTA transfer starts.
-
-The FOTA implementation is a Kotlin port of the hardware-tested
-`tools/win_ota.py` flow. The 1.030 firmware path was validated on hardware; the
-voice package uses the same Airoha FOTA container and has not been separately
-flashed. Build instructions and the ignored credential configuration are in
-`android/README.md`.
-
-## Current status (2026-12-15)
-
-The AZ100 test unit was returned from warranty service and is on stock 1.040
-firmware. LE Audio/LC3 is active on the OnePlus Ace 5 through the LSPosed
-module, with stereo playback, automatic SPP recovery, and LC3/LDAC switching
-without re-pairing verified; a one-time auto-pairing path remains for a headset
-still in classic-only mode. Android shows the headset battery in both LDAC and
-LC3. The app-only LHDC image remains
-quarantined; do not flash it. The stock recovery kit, protocol tools, EQ tools
-and reverse-engineering notes remain valid.
-
-## Layout
+## Repository layout
 
 ```text
 android/                    Material 3 EAH-AZ100 controller app
-  README.md                 build, credentials and official-update notes
+  README.md                 build, credentials, updates and EQ notes
 docs/                       reverse-engineering and protocol notes
   protocol.md               RACE framing, FOTA state machine, TWS flow
   firmware.md               metadata server, download and verification
   firmware-format.md        Airoha container, encryption, modding feasibility
+  reverse-engineering.md    Technics Audio Connect APK structure and FOTA flow
+  security.md               security observations
   az100-ota-test.md         live 1.040 TWS update record
   az100-downgrade-key.md    live 1.030 downgrade and AES key recovery
-  az100-modding.md          full flash map, NVDM/PANA settings, mod targets
-  eq.md                     parametric EQ (up to 15 bands) and factory-slot mods
-  codec-flash.md            flash free space and LHDC/aptX feasibility
+  az100-modding.md          flash map, NVDM/PANA settings, mod targets
+  eq.md                     parametric EQ (up to 15 bands), formats and slots
+  codec-flash.md            flash free space and codec feasibility
   lhdc-thirdparty.md        LHDC V5 decoder and third-party firmware path
-  lhdc-binary-patch.md      AZ100 stock-firmware LHDC patch plan
-  a2dp-lhdc-analysis.md     stock A2DP codec path and LHDC findings
-  lhdc-phone-hook.md        Vector/LSPosed phone hook and current blocker
-  leaudio-oneplus.md        OnePlus LE Audio support and LSPosed enablement
+  lhdc-binary-patch.md      AZ100 stock-firmware LHDC patch plan and result
+  a2dp-lhdc-analysis.md     A2DP codec path and LHDC findings
+  lhdc-phone-hook.md        phone-side LHDC hook, tests and blocker
+  leaudio-oneplus.md        OnePlus LE Audio enablement and LC3 switching
   postmortem-az100-lhdc-flash.md
-                            failed app-only LHDC test image and lessons
+                            failed modified image and lessons learned
   recovery.md               stock firmware, flash dump and NVDM recovery kit
-  security.md               security observations
 firmware/                   local firmware cache (binaries ignored by git)
   MANIFEST.md               sizes and hashes of the local cache
 tools/
@@ -108,26 +88,31 @@ tools/
   recovery_check.py         verify stock firmware and local recovery images
   race_proto.py             RACE framing, IDs, CRC8
   win_ota.py                Windows RFCOMM query/update PoC
-  lsposed_lhdc/             Vector/LSPosed LHDC + LE Audio gate patch
+  lsposed_lhdc/             Vector/LSPosed LHDC + LE Audio module
   peq_math.py               FOSS Airoha PEQ coefficient generator
   peq_gen.py                RACE PEQ payload generator
-  win_eq.py                 Windows custom-EQ sender / NVDM slot tool
+  win_eq.py                 Windows EQ sender / NVDM slot tool
   probe_live.py             raw RACE reply dumper
   RfcommBridge/             C# WinRT Bluetooth RFCOMM bridge
   certs/sdmcacert.pem       Panasonic appliance CA used by the app
 artifacts/                  local APK, decompiled work, packet plans (ignored)
-work/                       raw APK extraction and decompilation (ignored)
+work/                       raw APK extraction and local experiments (ignored)
 ```
 
-The original APK and extracted/decompiled files are intentionally not tracked.
-Firmware binaries are also excluded from git; `firmware/MANIFEST.md` records
-their hashes.
+The original APK and extracted/decompiled files are not tracked. Firmware
+binaries are also excluded from git; `firmware/MANIFEST.md` records their
+hashes and marks the quarantined test image.
 
 ## Requirements
 
 - Windows 10/11 with a Bluetooth adapter
 - .NET SDK 11 (for `RfcommBridge`)
-- Python 3.11+ and `requests`
+- Python 3.11+; `requests` is required by `fota_client.py`
+- For the Android app: JDK 21 and an Android SDK with `platforms;android-37.1`
+  (see `android/README.md`)
+
+Only the firmware cache and RFCOMM tools need Python; the Android app computes
+PEQ coefficients in Kotlin and needs no native PEQ library.
 
 ## Build the RFCOMM bridge
 
@@ -142,7 +127,9 @@ RfcommBridge list <mac>
 RfcommBridge bridge <mac> [uuid]
 ```
 
-`win_ota.py` starts the bridge in `bridge` mode automatically.
+`win_ota.py` and `win_eq.py` start the bridge in `bridge` mode automatically.
+`probe_live.py` dumps raw RACE replies useful for new firmware or model
+variants.
 
 ## Read the headset
 
@@ -154,10 +141,10 @@ python tools\win_ota.py query --mac <headset-mac>
 `query` reads the agent side, both battery levels, both firmware versions, the
 TWS FOTA state and the staging partition. It does not write to the device.
 
-## Query/download vendor firmware metadata
+## Firmware metadata and downloads
 
-The vendor endpoint uses HTTP Digest credentials that are hardcoded in the APK.
-They are **not** committed here. Create a local credentials file:
+The vendor endpoint uses HTTP Digest credentials that are hardcoded in the
+stock APK. They are **not** committed here. Create a local credentials file:
 
 ```powershell
 Copy-Item tools\credentials.example.json tools\local_credentials.json
@@ -173,9 +160,17 @@ python tools\fota_client.py fw EAH-AZ100G --no-download
 python tools\fota_client.py fw EAH-AZ100G
 ```
 
-`tools/local_credentials.json` is ignored by git.
+`tools/local_credentials.json` is ignored by git. The retail suffix `G` is
+accepted as an alias; the server tag is `EAH-AZ100`.
 
-## OTA PoC
+The Android updater and repository tools verify the expected size, CRC32,
+header SHA-256 and whole-file SHA-256 before writing. The stock app verifies
+the container header SHA-256 during download and does not check the XML CRC32.
+See `docs/firmware.md` for the metadata and version-decision logic.
+
+## OTA tools
+
+`plan` only prints the RACE byte stream and does not open Bluetooth:
 
 ```powershell
 python tools\win_ota.py plan `
@@ -183,7 +178,7 @@ python tools\win_ota.py plan `
   --agent 0x08000000 --partner 0x08000000
 ```
 
-`plan` only prints the RACE byte stream. The real command is:
+The real update command is:
 
 ```powershell
 python tools\win_ota.py update `
@@ -191,20 +186,30 @@ python tools\win_ota.py update `
   --file firmware\EAH-AZ100_SW1.040_market_release.bin
 ```
 
-The update command queries the real partition addresses, erases/programs the
-agent, runs integrity checks and commits. If the partner does not reach state
-785, it performs a role switch, reconnects and repeats the write for the other
-side. This path has been exercised on an EAH-AZ100.
+The update command verifies the package, checks the live FOTA partition, queries
+the real partition addresses, erases/programs the agent, runs integrity checks
+and commits. If the partner does not reach state 785, it performs a role switch,
+reconnects and repeats the write for the other side. This two-pass path was
+exercised on an EAH-AZ100 for stock 1.030 and 1.040.
 
 Use `--preflight` first to validate the file, model, battery, idle state and
-partition without writing anything.
+partition without writing anything. The package and OTA tools reject any
+MOVER_INFO target that overlaps the partition table or bootloader ranges
+`0x0..0x13000` or `0x08000000..0x08013000`.
+
+Android app flashing ports the same two-pass flow. The voice package uses the
+same Airoha FOTA container, but its in-app flash path has not been separately
+validated on hardware.
 
 ## Custom parametric EQ
 
-The stock UI has 8 sliders, but the firmware PEQ is parametric and accepts
-15 bands. A FOSS coefficient generator (`tools/peq_math.py` and the app's
-`PeqEngine.kt`) produces the same fixed-point payload as the vendor library,
-sent over RACE 3587. This does not modify firmware.
+The stock UI has 8 sliders, but the firmware PEQ is parametric and accepts up
+to 15 bands; 16-band requests time out. A FOSS coefficient generator
+(`tools/peq_math.py` and the app's `PeqEngine.kt`) produces the same fixed-point
+payload as the vendor library and sends it over RACE 3587. This does not modify
+firmware.
+
+Realtime (volatile) from Windows:
 
 ```powershell
 python tools\win_eq.py --mac <headset-mac> `
@@ -219,43 +224,29 @@ python tools\win_eq.py --mac <headset-mac> --save-slot 3 --activate `
 ```
 
 The tool backs up the old slot first. Realtime EQ is volatile; a power cycle
-restores the stored preset. See `docs/eq.md` for the payload/NVDM formats, the
-10-band test record and restore instructions.
+restores the stored preset. The Android app handles 15-band two-earbud writes,
+including the role-switch path required for coefficient blobs longer than 1000
+bytes; relay command 3329 times out on a 1244-byte write. See `docs/eq.md` for
+the payload/NVDM formats, built-in slots and restore instructions.
 
-## Codec support
+## Android controller app
 
-The AZ100 supports SBC, AAC, LDAC and LC3. The 8 MiB flash has no spare
-executable partition: the large erased area is the FOTA staging buffer, the
-ROFS tail is for voice prompts, and the small application hole is inside the
-validated app image. LHDC appears only as a generic A2DP vendor-codec
-descriptor, and aptX is absent from the firmware. Neither can be enabled by a
-setting. See `docs/codec-flash.md` for the flash map and evidence.
+The `android/` project is a personal Material 3 controller for the EAH-AZ100.
+It provides the RACE/PANA controls, a 15-band parametric EQ with a FOSS
+coefficient generator and measured response chart, measured ANC-on/off presets
+in factory groups 1/2, writable custom slots C1-C3, and an Updates tab for the
+official stock 1.030/1.040 firmware and Japanese voice-guidance package. Each
+download is checked against its expected size, CRC32 and SHA-256 hashes before
+the TWS FOTA transfer starts.
 
-LHDC V5 is different from aptX: an Apache-2.0 portable C decoder exists and
-compiles to about 46 KB of flash / 13 KB RAM on Cortex-M33. A third-party
-firmware could add it, but needs A2DP/TWS/audio-path integration and a source
-device that speaks LHDC. The OnePlus Ace 5's LHDC 5.0 matches the V5 decoder;
-see `docs/lhdc-thirdparty.md` for the options and
-`docs/lhdc-binary-patch.md` for the stock-firmware patch plan.
+The FOTA implementation is a Kotlin port of the hardware-tested
+`tools/win_ota.py` flow. Build instructions, credential setup and the
+LE Audio/LC3 notes are in `android/README.md`.
 
-A live OnePlus Ace 5 test confirms the stock AZ100 does **not** advertise
-LHDC: the phone exposes local LHDC codec types 18/19, but the AZ100's
-selectable A2DP capabilities are only LDAC/AAC/SBC, so selection falls back to
-LDAC. IDA analysis of the 1.030 app section found the `A2DP_OPTION` builder at
-`0x0817F294` creates SBC/AAC/LDAC records only; the LHDC CIE at `0x082EA991`
-has no xrefs. See `docs/a2dp-lhdc-analysis.md` for addresses and patch stages.
-
-The phone-side platform gate is now patched live by
-`tools/lsposed_lhdc`. This enables local LHDC V3/V5 initialization but does not
-make LHDC selectable until the headset advertises a matching SEP. Writing the
-headset's app table at `0x082EA980` is not safe through RACE RAM writes; it
-resets the headset. See `docs/lhdc-phone-hook.md` for the verified logs and the
-next headset-side work.
-
-## Firmware container
+## Firmware container and research notes
 
 The downloaded `.bin` is an Airoha FOTA container: a 0x100-byte header, TLV
-metadata, and an AES-CBC encrypted LZMA blob. All current Technics packages use
+metadata, and an AES-CBC encrypted LZMA blob. Current Technics packages use
 `LZMA_AES` with SHA-256 integrity. The container has no RSA signature. The
 vendor AES key/IV is not in the app or metadata, but it is stored in the
 bootloader and was recovered through the 1.030 read interfaces. The same key
@@ -280,6 +271,29 @@ python tools\fw_package.py firmware\EAH-AZ100_SW1.040_market_release.bin `
   --out work\az100.raw --extract work\az100_sections
 ```
 
+The stock 1.030 bootloader has no rollback rejection for 1.030 and exposes RACE
+`0x1680` RAM reads plus full-flash `1027` reads; 1.040 removes those read
+interfaces without rotating the encryption key. A 1.030 downgrade was verified
+on the original unit. See `docs/az100-downgrade-key.md`.
+
+## Codec and platform notes
+
+The AZ100 officially supports SBC, AAC, LDAC and LC3. aptX is absent. LHDC
+appears only as a generic vendor-codec descriptor and a CIE table entry in the
+stock firmware; it is not advertised and no decoder path is enabled. See
+`docs/codec-flash.md` for the flash map and evidence, and
+`docs/lhdc-thirdparty.md` for the decoder/SDK route.
+
+The phone-side LHDC gate is patched by `tools/lsposed_lhdc` (module
+`org.feiudfyg.az100hook`), which enables local LHDC V3/V5 initialization. A
+RAM-only patch of the live A2DP SEP at `0x0423B4BC` makes the phone select LHDC
+V5, but the headset rejects the stream with AVDTP `0xC1`. The first app-only
+1.030 image replaced LDAC with LHDC V5 and did not boot after commit; the
+likely cause is non-stock LZMA properties in the repacked container. The image
+is quarantined. See `docs/a2dp-lhdc-analysis.md`,
+`docs/lhdc-phone-hook.md`, `docs/lhdc-binary-patch.md` and
+`docs/postmortem-az100-lhdc-flash.md`.
+
 ## Safety
 
 - Do not interrupt an update once it starts.
@@ -287,3 +301,4 @@ python tools\fw_package.py firmware\EAH-AZ100_SW1.040_market_release.bin `
 - Disconnect the phone app and other audio links first.
 - Verify the firmware model and version before writing.
 - Treat the update command as capable of bricking the device.
+- Never flash `EAH-AZ100_SW1.030_LHDC_test.bin` or any image derived from it.
