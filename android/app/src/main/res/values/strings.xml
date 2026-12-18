@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 <resources>
     <string name="app_name">AZ100 Control</string>
 </resources>

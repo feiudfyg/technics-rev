@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 feiudfyg
+
 """Panasonic/Technics Audio Connect FOTA client (research PoC).
 
 Reimplements the firmware metadata + download logic from the Android app:

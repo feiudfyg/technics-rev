@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # Airoha RACE / FOTA protocol
 
 The app talks to Airoha-based Technics/Panasonic headphones with the RACE

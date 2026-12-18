@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 feiudfyg
+
 """Dump raw RACE replies from a live headset."""
 import sys, time
 import race_proto as rp

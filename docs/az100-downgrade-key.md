@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # EAH-AZ100 1.030 downgrade and AES key recovery
 
 Date: 2026-11-22

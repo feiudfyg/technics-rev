@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # EAH-AZ100 1.040 OTA test
 
 Date: 2026-11-22

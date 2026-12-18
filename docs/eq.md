@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # Custom parametric EQ on Technics / Panasonic Airoha headsets
 
 Date: 2026-11-22

@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # Flash free space and LHDC / aptX feasibility
 
 Date: 2026-11-22

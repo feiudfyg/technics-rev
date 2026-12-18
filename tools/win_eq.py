@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 feiudfyg
+
 """Send/save a custom parametric EQ on Technics/Panasonic Airoha headsets.
 
 The stock app exposes only 8 graphic sliders, but the firmware PEQ is

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 feiudfyg
+
 """Generate an Airoha PEQ realtime payload with libnative-peq.so.
 
 Requires Python 3.12 (Unicorn 2.1.4 currently crashes on Python 3.14 here),

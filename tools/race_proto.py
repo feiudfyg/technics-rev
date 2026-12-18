@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 feiudfyg
+
 """RACE/Airoha FOTA framing used by Panasonic/Technics Audio Connect.
 
 Frame (over SPP or BLE GATT):

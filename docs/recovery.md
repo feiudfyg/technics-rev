@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # EAH-AZ100 recovery preparation
 
 This is the recovery material for the owned EAH-AZ100 on firmware 1.030. It was

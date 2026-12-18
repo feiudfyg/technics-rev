@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 feiudfyg
+
 """Inspect and validate Airoha/Technics FOTA package containers.
 
 The container is the same format used by Airoha's FOTA Package Tool:

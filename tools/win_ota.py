@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 feiudfyg
+
 """Windows OTA PoC for Panasonic/Technics Airoha-based headphones.
 
 This is a clean-room reimplementation of the update flow found in the

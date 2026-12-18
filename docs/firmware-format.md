@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # Technics / Airoha 固件包格式与“魔改”可行性
 
 本文主要讨论离线分析和只读实验；1.030 降级和 key 恢复的实机过程见

@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # Local firmware cache
 
 The vendor firmware binaries are not tracked by git. This manifest records the

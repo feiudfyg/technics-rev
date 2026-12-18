@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # A2DP/LHDC analysis on AZ100 1.030
 
 Date: 2026-11-22

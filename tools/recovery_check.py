@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 feiudfyg
+
 """Verify the local EAH-AZ100 recovery kit without touching the headset."""
 from __future__ import annotations
 

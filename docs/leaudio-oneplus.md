@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # LE Audio on OnePlus Ace 5 with EAH-AZ100
 
 ## Result

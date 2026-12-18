@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # Firmware metadata and download flow
 
 This is the app-side firmware acquisition path reconstructed from the v5.0.1

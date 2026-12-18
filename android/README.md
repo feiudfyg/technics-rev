@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # AZ100 Control
 
 Personal Material 3 controller for the Technics EAH-AZ100.

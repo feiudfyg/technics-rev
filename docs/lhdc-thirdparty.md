@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # LHDC V5 on a third-party AZ100 firmware
 
 Date: 2026-11-22

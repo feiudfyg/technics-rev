@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 feiudfyg
+
 package org.feiudfyg.az100control
 
 enum class NoiseMode(val label: String) {

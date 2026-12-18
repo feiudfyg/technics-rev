@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 feiudfyg -->
+
 # AZ100 Hook (LSPosed/Vector module)
 
 This is a minimal legacy-Xposed module for Vector/LSPosed that hooks the

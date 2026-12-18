@@ -1,4 +1,7 @@
-﻿using System.Globalization;
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 feiudfyg
+
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.Rfcomm;

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 feiudfyg
+
 pluginManagement {
     repositories {
         maven("https://maven.aliyun.com/repository/gradle-plugin")
