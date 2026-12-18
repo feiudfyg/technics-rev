@@ -28,6 +28,7 @@ tools/RfcommBridge/obj/
 tools/local_credentials.json
 
 # Android local SDK/credentials and build output
+/android/app/src/main/jniLibs/arm64-v8a/libnative-peq.so
 /android/local.properties
 /android/.gradle/
 /android/build/
