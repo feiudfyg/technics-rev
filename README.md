@@ -60,7 +60,11 @@ untracked firmware binaries are not covered by this license. See `LICENSE` and
 
 ```text
 android/                    Material 3 EAH-AZ100 controller app
-  README.md                 build, credentials, updates and EQ notes
+  README.md                 build, modules, credentials, updates and EQ notes
+  app/                      activity, ViewModel, adaptive shell and assets
+  core/                     protocol, repository, FOTA, EQ math and models
+  core-designsystem/        Material 3 theme and shared components
+  feature-*/                home, sound, updates and settings screens
 docs/                       reverse-engineering and protocol notes
   protocol.md               RACE framing, FOTA state machine, TWS flow
   firmware.md               metadata server, download and verification
