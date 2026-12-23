@@ -52,6 +52,24 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+private const val CURVE_STEPS = 320
+private const val MIN_HZ = 20.0
+private const val MAX_HZ = 20_000.0
+
+private data class BandMarker(
+    val freq: Double,
+    val db: Double,
+    val label: String,
+)
+
+private data class CurveSamples(
+    val freqs: DoubleArray,
+    val original: DoubleArray,
+    val eq: DoubleArray,
+    val after: DoubleArray,
+    val markers: List<BandMarker>,
+)
+
 @Composable
 fun EqCurvePreview(
     bands: List<PeqBand>,
@@ -69,6 +87,20 @@ fun EqCurvePreview(
     val originalResponses = remember { OriginalResponse.load(context) }
     var showAncOn by remember(ancOn) { mutableStateOf(ancOn) }
     val originalColor = if (showAncOn) ancOnColor else ancOffColor
+    val samples = remember(bands, showAncOn, originalResponses) {
+        val freqs = DoubleArray(CURVE_STEPS + 1) { freqAtIndex(it) }
+        val biquads = bands.map(::biquadFor)
+        val original = DoubleArray(freqs.size) { originalResponses.responseDb(freqs[it], showAncOn) }
+        val eq = DoubleArray(freqs.size) { responseDb(biquads, freqs[it]) }
+        val after = DoubleArray(freqs.size) { original[it] + eq[it] }
+        val markers = bands.mapNotNull { band ->
+            if (abs(band.gain) < 0.1) return@mapNotNull null
+            val db = originalResponses.responseDb(band.freq, showAncOn) +
+                responseDb(biquads, band.freq)
+            BandMarker(band.freq, db, "${formatHz(band.freq)} ${formatDb(db)}")
+        }
+        CurveSamples(freqs, original, eq, after, markers)
+    }
 
     Column(modifier) {
         Box(Modifier.fillMaxWidth()) {
@@ -177,20 +209,18 @@ fun EqCurvePreview(
         drawContext.canvas.nativeCanvas.drawText("Hz", size.width, size.height - 2.dp.toPx(), labelPaint)
 
         labelPaint.textSize = 8.5.dp.toPx()
-        val steps = 320
 
-        fun curvePath(dbAt: (Double) -> Double): Path {
+        fun curvePath(values: DoubleArray): Path {
             val path = Path()
-            for (index in 0..steps) {
-                val freq = minHz * (maxHz / minHz).pow(index.toDouble() / steps)
-                val point = Offset(xFor(freq), yFor(dbAt(freq)))
+            samples.freqs.forEachIndexed { index, freq ->
+                val point = Offset(xFor(freq), yFor(values[index]))
                 if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
             }
             return path
         }
 
         drawPath(
-            path = curvePath { originalResponses.responseDb(it, showAncOn) },
+            path = curvePath(samples.original),
             color = originalColor,
             style = Stroke(
                 width = 1.3.dp.toPx(),
@@ -201,36 +231,30 @@ fun EqCurvePreview(
             ),
         )
         drawPath(
-            path = curvePath { responseDb(bands, it) },
+            path = curvePath(samples.eq),
             color = eqColor,
             style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round),
         )
         drawPath(
-            path = curvePath {
-                originalResponses.responseDb(it, showAncOn) + responseDb(bands, it)
-            },
+            path = curvePath(samples.after),
             color = transformedColor,
             style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
         )
 
         labelPaint.color = transformedColor.toArgb()
-        bands.forEachIndexed { index, band ->
-            if (abs(band.gain) < 0.1) return@forEachIndexed
-            val db = originalResponses.responseDb(band.freq, showAncOn) +
-                responseDb(bands, band.freq)
-            val point = Offset(xFor(band.freq), yFor(db))
+        samples.markers.forEachIndexed { index, marker ->
+            val point = Offset(xFor(marker.freq), yFor(marker.db))
             drawCircle(
                 color = transformedColor,
                 radius = 2.5.dp.toPx(),
                 center = point,
             )
-            val text = "${formatHz(band.freq)} ${formatDb(db)}"
             labelPaint.textAlign = Paint.Align.LEFT
-            val maxTextX = plotRight - 2.dp.toPx() - labelPaint.measureText(text)
+            val maxTextX = plotRight - 2.dp.toPx() - labelPaint.measureText(marker.label)
             val labelX = (point.x + 4.dp.toPx()).coerceIn(plotLeft + 2.dp.toPx(), maxTextX)
             val preferredY = point.y + if (index % 2 == 0) -6.dp.toPx() else 13.dp.toPx()
             val labelY = preferredY.coerceIn(plotTop + 9.dp.toPx(), plotBottom - 2.dp.toPx())
-            drawContext.canvas.nativeCanvas.drawText(text, labelX, labelY, labelPaint)
+            drawContext.canvas.nativeCanvas.drawText(marker.label, labelX, labelY, labelPaint)
         }
     }
         TextButton(
@@ -265,13 +289,8 @@ private fun LegendItem(color: Color, label: String) {
     }
 }
 
-private fun responseDb(bands: List<PeqBand>, freq: Double): Double {
-    var db = 0.0
-    bands.forEach { band ->
-        db += bandResponseDb(band, freq)
-    }
-    return db.coerceIn(-30.0, 30.0)
-}
+private fun freqAtIndex(index: Int): Double =
+    MIN_HZ * (MAX_HZ / MIN_HZ).pow(index.toDouble() / CURVE_STEPS)
 
 private fun formatHz(freq: Double): String = when {
     freq >= 10_000 -> "${(freq / 1_000).roundToInt()}k"
@@ -286,7 +305,16 @@ private fun formatHz(freq: Double): String = when {
 private fun formatDb(db: Double): String =
     String.format(Locale.US, "%+.1f", db)
 
-private fun bandResponseDb(band: PeqBand, freq: Double): Double {
+private data class Biquad(
+    val b0: Double,
+    val b1: Double,
+    val b2: Double,
+    val a0: Double,
+    val a1: Double,
+    val a2: Double,
+)
+
+private fun biquadFor(band: PeqBand): Biquad {
     val sampleRate = 48_000.0
     val f0 = band.freq.coerceIn(20.0, 20_000.0)
     val gain = band.gain.coerceIn(-12.0, 12.0)
@@ -297,49 +325,61 @@ private fun bandResponseDb(band: PeqBand, freq: Double): Double {
     val sinW0 = sin(w0)
     val alpha = sinW0 / (2.0 * q)
 
-    val coefficients = when (band.type) {
+    return when (band.type) {
         3 -> {
             val sqrtA = sqrt(a)
-            val b0 = a * ((a + 1.0) - (a - 1.0) * cosW0 + 2.0 * sqrtA * alpha)
-            val b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0)
-            val b2 = a * ((a + 1.0) - (a - 1.0) * cosW0 - 2.0 * sqrtA * alpha)
-            val a0 = (a + 1.0) + (a - 1.0) * cosW0 + 2.0 * sqrtA * alpha
-            val a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW0)
-            val a2 = (a + 1.0) + (a - 1.0) * cosW0 - 2.0 * sqrtA * alpha
-            doubleArrayOf(b0, b1, b2, a0, a1, a2)
+            Biquad(
+                b0 = a * ((a + 1.0) - (a - 1.0) * cosW0 + 2.0 * sqrtA * alpha),
+                b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0),
+                b2 = a * ((a + 1.0) - (a - 1.0) * cosW0 - 2.0 * sqrtA * alpha),
+                a0 = (a + 1.0) + (a - 1.0) * cosW0 + 2.0 * sqrtA * alpha,
+                a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW0),
+                a2 = (a + 1.0) + (a - 1.0) * cosW0 - 2.0 * sqrtA * alpha,
+            )
         }
 
         4 -> {
             val sqrtA = sqrt(a)
-            val b0 = a * ((a + 1.0) + (a - 1.0) * cosW0 + 2.0 * sqrtA * alpha)
-            val b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0)
-            val b2 = a * ((a + 1.0) + (a - 1.0) * cosW0 - 2.0 * sqrtA * alpha)
-            val a0 = (a + 1.0) - (a - 1.0) * cosW0 + 2.0 * sqrtA * alpha
-            val a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW0)
-            val a2 = (a + 1.0) - (a - 1.0) * cosW0 - 2.0 * sqrtA * alpha
-            doubleArrayOf(b0, b1, b2, a0, a1, a2)
+            Biquad(
+                b0 = a * ((a + 1.0) + (a - 1.0) * cosW0 + 2.0 * sqrtA * alpha),
+                b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0),
+                b2 = a * ((a + 1.0) + (a - 1.0) * cosW0 - 2.0 * sqrtA * alpha),
+                a0 = (a + 1.0) - (a - 1.0) * cosW0 + 2.0 * sqrtA * alpha,
+                a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW0),
+                a2 = (a + 1.0) - (a - 1.0) * cosW0 - 2.0 * sqrtA * alpha,
+            )
         }
 
         else -> {
-            val b0 = 1.0 + alpha * a
-            val b1 = -2.0 * cosW0
-            val b2 = 1.0 - alpha * a
-            val a0 = 1.0 + alpha / a
-            val a1 = -2.0 * cosW0
-            val a2 = 1.0 - alpha / a
-            doubleArrayOf(b0, b1, b2, a0, a1, a2)
+            Biquad(
+                b0 = 1.0 + alpha * a,
+                b1 = -2.0 * cosW0,
+                b2 = 1.0 - alpha * a,
+                a0 = 1.0 + alpha / a,
+                a1 = -2.0 * cosW0,
+                a2 = 1.0 - alpha / a,
+            )
         }
     }
+}
 
+private fun responseDb(biquads: List<Biquad>, freq: Double): Double {
+    var db = 0.0
+    biquads.forEach { db += bandResponseDb(it, freq) }
+    return db.coerceIn(-30.0, 30.0)
+}
+
+private fun bandResponseDb(biquad: Biquad, freq: Double): Double {
+    val sampleRate = 48_000.0
     val w = 2.0 * PI * freq / sampleRate
     val cosW = cos(w)
     val sinW = sin(w)
     val cos2W = cos(2.0 * w)
     val sin2W = sin(2.0 * w)
-    val numRe = coefficients[0] + coefficients[1] * cosW + coefficients[2] * cos2W
-    val numIm = -(coefficients[1] * sinW + coefficients[2] * sin2W)
-    val denRe = coefficients[3] + coefficients[4] * cosW + coefficients[5] * cos2W
-    val denIm = -(coefficients[4] * sinW + coefficients[5] * sin2W)
+    val numRe = biquad.b0 + biquad.b1 * cosW + biquad.b2 * cos2W
+    val numIm = -(biquad.b1 * sinW + biquad.b2 * sin2W)
+    val denRe = biquad.a0 + biquad.a1 * cosW + biquad.a2 * cos2W
+    val denIm = -(biquad.a1 * sinW + biquad.a2 * sin2W)
     val numerator = sqrt(numRe * numRe + numIm * numIm)
     val denominator = sqrt(denRe * denRe + denIm * denIm)
     if (denominator == 0.0) return 0.0

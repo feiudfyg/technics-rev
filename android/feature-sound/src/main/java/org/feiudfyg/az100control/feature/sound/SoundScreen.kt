@@ -21,6 +21,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,80 +53,89 @@ fun SoundScreen(state: UiState, onAction: (UiAction) -> Unit) {
     val slot = state.soundMode.slot
     val builtIn = BuiltInPresets.forMode(state.soundMode)
     val realtimeAvailable = !firmwareNeedsUpdate(state)
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        item {
-            SoundModePicker(state.soundMode) { onAction(UiAction.SelectSoundMode(it)) }
-        }
-        if (slot == null) {
-            if (builtIn != null) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            item {
+                SoundModePicker(state.soundMode) { onAction(UiAction.SelectSoundMode(it)) }
+            }
+            if (slot == null) {
+                if (builtIn != null) {
+                    item {
+                        Az100Card(contentPadding = PaddingValues(12.dp), spacing = 6.dp) {
+                            Text("Response preview", style = MaterialTheme.typography.titleSmall)
+                            EqCurvePreview(builtIn.bands, builtIn.ancOn)
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Parametric EQ", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Apply is temporary; Save writes C$slot.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        NumberField("Master gain (dB)", state.masterGain, -24.0, 6.0) {
+                            onAction(UiAction.SetDraftMasterGain(it))
+                        }
+                    }
+                }
                 item {
                     Az100Card(contentPadding = PaddingValues(12.dp), spacing = 6.dp) {
                         Text("Response preview", style = MaterialTheme.typography.titleSmall)
-                        EqCurvePreview(builtIn.bands, builtIn.ancOn)
+                        EqCurvePreview(state.bands, state.noiseMode == NoiseMode.ANC)
                     }
                 }
-            }
-        } else {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Parametric EQ", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "Apply is temporary; Save writes C$slot.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    NumberField("Master gain (dB)", state.masterGain, -24.0, 6.0) {
-                        onAction(UiAction.SetDraftMasterGain(it))
-                    }
-                }
-            }
-            item {
-                Az100Card(contentPadding = PaddingValues(12.dp), spacing = 6.dp) {
-                    Text("Response preview", style = MaterialTheme.typography.titleSmall)
-                    EqCurvePreview(state.bands, state.noiseMode == NoiseMode.ANC)
-                }
-            }
-            itemsIndexed(state.bands) { index, band ->
-                BandCard(
-                    index = index,
-                    band = band,
-                    canRemove = state.bands.size > 1,
-                    onChange = { updated ->
-                        onAction(
-                            UiAction.SetDraftBands(
-                                state.bands.toMutableList().also { it[index] = updated }
+                itemsIndexed(state.bands) { index, band ->
+                    BandCard(
+                        index = index,
+                        band = band,
+                        canRemove = state.bands.size > 1,
+                        onChange = { updated ->
+                            onAction(
+                                UiAction.SetDraftBands(
+                                    state.bands.toMutableList().also { it[index] = updated }
+                                )
                             )
-                        )
-                    },
-                    onRemove = {
-                        onAction(
-                            UiAction.SetDraftBands(
-                                state.bands.toMutableList().also { it.removeAt(index) }
-                            )
-                        )
-                    },
-                )
-            }
-            if (state.bands.size < MAX_EQ_BANDS) {
-                item {
-                    OutlinedButton(
-                        onClick = {
-                            onAction(UiAction.SetDraftBands(state.bands + nextBand(state.bands.size)))
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Add band · ${state.bands.size}/$MAX_EQ_BANDS", maxLines = 1)
+                        onRemove = {
+                            onAction(
+                                UiAction.SetDraftBands(
+                                    state.bands.toMutableList().also { it.removeAt(index) }
+                                )
+                            )
+                        },
+                    )
+                }
+                if (state.bands.size < MAX_EQ_BANDS) {
+                    item {
+                        OutlinedButton(
+                            onClick = {
+                                onAction(
+                                    UiAction.SetDraftBands(state.bands + nextBand(state.bands.size))
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Add band · ${state.bands.size}/$MAX_EQ_BANDS", maxLines = 1)
+                        }
                     }
                 }
+                if (!realtimeAvailable) {
+                    item { Firmware103Note() }
+                }
             }
-            if (!realtimeAvailable) {
-                item { Firmware103Note() }
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        }
+        if (slot != null) {
+            Surface(tonalElevation = 3.dp) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     if (state.busy) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
@@ -135,16 +145,22 @@ fun SoundScreen(state: UiState, onAction: (UiAction) -> Unit) {
                                 onAction(UiAction.ApplyRealtime(state.bands, state.masterGain))
                             },
                             enabled = state.connected && !state.busy && realtimeAvailable,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         ) { Text("Apply", maxLines = 1) }
                         Button(
                             onClick = {
                                 onAction(UiAction.SaveCustom(slot, state.bands, state.masterGain))
                             },
                             enabled = state.connected && !state.busy,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         ) { Text("Save C$slot", maxLines = 1) }
-                        OutlinedButton(onClick = { onAction(UiAction.ResetToOriginal) }) {
-                            Text("Original", maxLines = 1)
-                        }
+                        OutlinedButton(
+                            onClick = { onAction(UiAction.ResetToOriginal) },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        ) { Text("Original", maxLines = 1) }
                     }
                 }
             }

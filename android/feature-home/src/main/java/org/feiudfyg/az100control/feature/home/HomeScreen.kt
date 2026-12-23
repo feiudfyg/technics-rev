@@ -40,6 +40,7 @@ import org.feiudfyg.az100control.core.UiState
 import org.feiudfyg.az100control.core.designsystem.components.Az100Card
 import org.feiudfyg.az100control.core.designsystem.components.SettingSwitch
 import org.feiudfyg.az100control.core.designsystem.components.SoundModePicker
+import org.feiudfyg.az100control.core.designsystem.components.StatusBadge
 import kotlin.math.roundToInt
 
 @Composable
@@ -69,20 +70,19 @@ private fun ConnectionCard(state: UiState, onAction: (UiAction) -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text(state.model, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.weight(1f))
-            AssistChip(
-                onClick = { if (!state.connected) onAction(UiAction.Connect) },
-                label = {
-                    Text(
-                        when {
-                            state.connecting -> "Connecting"
-                            state.connected -> "Connected"
-                            state.leAudio -> "LC3 · Connect"
-                            else -> "Disconnected"
-                        },
-                        maxLines = 1,
-                    )
-                },
-            )
+            when {
+                state.connected -> StatusBadge("Connected")
+                state.connecting -> StatusBadge("Connecting")
+                else -> AssistChip(
+                    onClick = { onAction(UiAction.Connect) },
+                    label = {
+                        Text(
+                            if (state.leAudio) "LC3 · Connect" else "Disconnected",
+                            maxLines = 1,
+                        )
+                    },
+                )
+            }
         }
         if (!state.connected) {
             Text(
@@ -150,8 +150,10 @@ private fun NoiseCard(state: UiState, onAction: (UiAction) -> Unit) {
                 )
             }
         }
-        SettingSwitch("Adaptive ANC", state.adaptiveAnc) {
-            onAction(UiAction.SetAdaptiveAnc(it))
+        if (state.noiseMode == NoiseMode.ANC) {
+            SettingSwitch("Adaptive ANC", state.adaptiveAnc) {
+                onAction(UiAction.SetAdaptiveAnc(it))
+            }
         }
         if (state.noiseMode == NoiseMode.AMBIENT) {
             Row(

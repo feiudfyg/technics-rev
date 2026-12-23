@@ -5,6 +5,9 @@ package org.feiudfyg.az100control.ui
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -79,6 +82,10 @@ fun Az100App(viewModel: MainViewModel) {
         }
     }
 
+    BackHandler(enabled = destination != TopLevelDestination.HOME) {
+        viewModel.selectTab(TopLevelDestination.HOME.ordinal)
+    }
+
     NavigationSuiteScaffold(
         navigationSuiteItems = {
             TopLevelDestination.entries.forEach { itemDestination ->
@@ -125,7 +132,7 @@ fun Az100App(viewModel: MainViewModel) {
                             )
                         }
                     },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
                     ),
                 )
@@ -147,27 +154,33 @@ fun Az100App(viewModel: MainViewModel) {
                         .widthIn(max = 840.dp)
                         .fillMaxSize(),
                 ) {
-                    saveableStateHolder.SaveableStateProvider(destination.name) {
-                        when (destination) {
-                            TopLevelDestination.HOME -> HomeScreen(
-                                state = state,
-                                onAction = viewModel::onAction,
-                                onOpenSound = {
-                                    viewModel.selectTab(TopLevelDestination.SOUND.ordinal)
-                                },
-                            )
-                            TopLevelDestination.SOUND -> SoundScreen(state, viewModel::onAction)
-                            TopLevelDestination.UPDATES -> UpdatesScreen(state, viewModel::onAction)
-                            TopLevelDestination.SETTINGS -> SettingsScreen(
-                                state = state,
-                                buildHash = BuildConfig.BUILD_HASH,
-                                onAction = viewModel::onAction,
-                                openBluetoothSettings = {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                                    )
-                                },
-                            )
+                    Crossfade(
+                        targetState = destination,
+                        animationSpec = tween(durationMillis = 180),
+                        label = "topLevelDestination",
+                    ) { target ->
+                        saveableStateHolder.SaveableStateProvider(target.name) {
+                            when (target) {
+                                TopLevelDestination.HOME -> HomeScreen(
+                                    state = state,
+                                    onAction = viewModel::onAction,
+                                    onOpenSound = {
+                                        viewModel.selectTab(TopLevelDestination.SOUND.ordinal)
+                                    },
+                                )
+                                TopLevelDestination.SOUND -> SoundScreen(state, viewModel::onAction)
+                                TopLevelDestination.UPDATES -> UpdatesScreen(state, viewModel::onAction)
+                                TopLevelDestination.SETTINGS -> SettingsScreen(
+                                    state = state,
+                                    buildHash = BuildConfig.BUILD_HASH,
+                                    onAction = viewModel::onAction,
+                                    openBluetoothSettings = {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 }

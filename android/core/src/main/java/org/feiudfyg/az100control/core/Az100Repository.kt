@@ -971,10 +971,3 @@ class Az100Repository(private val context: Context) {
         return if (mode in listOf(5, 10, 30, 60)) mode else 30
     }
 }
-
-enum class ConnectionMode(val label: String) {
-    AAC("AAC"),
-    LDAC("LDAC"),
-    SBC("SBC"),
-    LC3("LC3"),
-}

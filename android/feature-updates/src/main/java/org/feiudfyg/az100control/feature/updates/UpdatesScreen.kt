@@ -4,7 +4,6 @@
 package org.feiudfyg.az100control.feature.updates
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,6 +74,7 @@ fun UpdatesScreen(state: UiState, onAction: (UiAction) -> Unit) {
                 Button(
                     onClick = { pending = packageInfo },
                     enabled = state.connected && !busy,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(updateActionLabel(packageInfo, state), maxLines = 1)
                 }

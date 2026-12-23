@@ -9,6 +9,13 @@ enum class NoiseMode(val label: String) {
     OFF("Off"),
 }
 
+enum class ConnectionMode(val label: String) {
+    AAC("AAC"),
+    LDAC("LDAC"),
+    SBC("SBC"),
+    LC3("LC3"),
+}
+
 enum class SoundMode(val label: String, val group: Int, val slot: Int?) {
     ORIGINAL("Original", 0, null),
     ANC_ON("ANC on", 1, null),
