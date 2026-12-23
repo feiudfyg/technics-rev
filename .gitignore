@@ -31,5 +31,5 @@ tools/local_credentials.json
 /android/app/src/main/jniLibs/arm64-v8a/libnative-peq.so
 /android/local.properties
 /android/.gradle/
-/android/build/
-/android/app/build/
+/android/.kotlin/
+/android/**/build/

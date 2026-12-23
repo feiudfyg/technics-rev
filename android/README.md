@@ -7,6 +7,24 @@ Personal Material 3 controller for the Technics EAH-AZ100
 (`org.feiudfyg.az100control`). The app uses RACE over Classic SPP (and the
 Airoha RACE GATT fallback where needed) and PANA commands for device settings.
 
+## Module layout
+
+The project follows the Now in Android feature-module pattern at a smaller
+scale:
+
+- `core` — RACE protocol, SPP/GATT transports, repository, FOTA updater,
+  Panasonic client, EQ math and measured response data.
+- `core-designsystem` — Material 3 theme and shared UI components.
+- `feature-home`, `feature-sound`, `feature-updates`, `feature-settings` —
+  stateless feature screens driven by `UiState` and `UiAction`.
+- `app` — activity, `MainViewModel`, adaptive navigation shell, assets, build
+  configuration and previews.
+
+Feature screens do not hold a `MainViewModel`; the app shell collects state,
+dispatches actions, preserves per-tab UI state and reconnects SPP in the
+view model. This keeps each feature independently previewable and ready to
+split further if it grows.
+
 ## Build
 
 `local.properties` must contain the Android SDK path and the FOTA digest
@@ -18,12 +36,13 @@ TECHNICS_FOTA_USER=<user>
 TECHNICS_FOTA_PASS=<password>
 ```
 
-The values are injected as `BuildConfig.FOTA_USER` / `FOTA_PASSWORD`; the file
-is git-ignored. Build with the project Gradle wrapper:
+The values are injected into the `core` module's
+`BuildConfig.FOTA_USER` / `FOTA_PASSWORD`; the file is git-ignored. Build with
+the project Gradle wrapper:
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
-.\gradlew.bat :app:testDebugUnitTest
+.\gradlew.bat :core:testDebugUnitTest
 .\gradlew.bat :app:assembleRelease
 ```
 

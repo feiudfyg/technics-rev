@@ -23,4 +23,12 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Az100Control"
-include(":app")
+include(
+    ":app",
+    ":core",
+    ":core-designsystem",
+    ":feature-home",
+    ":feature-sound",
+    ":feature-updates",
+    ":feature-settings",
+)

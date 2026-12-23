@@ -1,21 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 feiudfyg
 
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val localProperties = Properties().apply {
-    val file = rootProject.file("local.properties")
-    if (file.exists()) {
-        file.inputStream().use { load(it) }
-    }
-}
-val fotaUser = localProperties.getProperty("TECHNICS_FOTA_USER", "")
-val fotaPassword = localProperties.getProperty("TECHNICS_FOTA_PASS", "")
 val gitHash = runCatching {
     providers.exec {
         commandLine("git", "rev-parse", "--short", "HEAD")
@@ -42,8 +32,6 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        buildConfigField("String", "FOTA_USER", "\"$fotaUser\"")
-        buildConfigField("String", "FOTA_PASSWORD", "\"$fotaPassword\"")
         buildConfigField("String", "BUILD_HASH", "\"$buildHash\"")
     }
 
@@ -82,6 +70,12 @@ android {
 }
 
 dependencies {
+    implementation(project(":core"))
+    implementation(project(":core-designsystem"))
+    implementation(project(":feature-home"))
+    implementation(project(":feature-sound"))
+    implementation(project(":feature-updates"))
+    implementation(project(":feature-settings"))
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.12.0")
@@ -90,6 +84,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material3:material3-adaptive-navigation-suite")
+    implementation("androidx.compose.material3.adaptive:adaptive")
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")

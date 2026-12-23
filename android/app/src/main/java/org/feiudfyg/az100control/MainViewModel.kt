@@ -5,16 +5,31 @@ package org.feiudfyg.az100control
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import org.feiudfyg.az100control.core.Az100Repository
+import org.feiudfyg.az100control.core.FotaState
+import org.feiudfyg.az100control.core.FotaUpdater
+import org.feiudfyg.az100control.core.PanasonicClient
+import org.feiudfyg.az100control.core.UiAction
+import org.feiudfyg.az100control.core.UpdatePackage
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel(
+    application: Application,
+    private val savedStateHandle: SavedStateHandle,
+) : AndroidViewModel(application) {
     private val repository = Az100Repository(application)
     private val fotaUpdater = FotaUpdater(repository)
+
     val state = repository.state
-    val selectedTab = MutableStateFlow(0)
+    val selectedTab: StateFlow<Int> = savedStateHandle.getStateFlow(KEY_SELECTED_TAB, 0)
+
+    fun selectTab(index: Int) {
+        savedStateHandle[KEY_SELECTED_TAB] = index.coerceIn(0, TAB_COUNT - 1)
+    }
 
     fun connect() = repository.connect()
 
@@ -22,38 +37,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshBattery() = launch { repository.refreshBattery() }
 
-    fun selectTab(index: Int) {
-        selectedTab.value = index
+    fun onAction(action: UiAction) {
+        when (action) {
+            UiAction.Connect -> connect()
+            UiAction.Disconnect -> disconnect()
+            UiAction.RefreshBattery -> refreshBattery()
+            is UiAction.SelectSoundMode -> launch { repository.selectSoundMode(action.mode) }
+            is UiAction.SetNoiseMode -> launch { repository.setNoiseMode(action.mode) }
+            is UiAction.SetAmbientLevel -> launch { repository.setAmbientLevel(action.level) }
+            is UiAction.SetAdaptiveAnc -> launch { repository.setAdaptiveAnc(action.enabled) }
+            is UiAction.SetMultipoint -> launch { repository.setMultipoint(action.enabled) }
+            is UiAction.SetAutoPowerOff -> launch { repository.setAutoPowerOff(action.minutes) }
+            is UiAction.SetWearingDetection ->
+                launch { repository.setWearingDetection(action.enabled) }
+            is UiAction.SetSafeMaxVolume -> launch { repository.setSafeMaxVolume(action.value) }
+            is UiAction.SetConnectionMode -> launch { repository.setConnectionMode(action.mode) }
+            is UiAction.ApplyRealtime ->
+                launch { repository.applyRealtime(action.bands, action.master) }
+            is UiAction.SaveCustom ->
+                launch { repository.saveCustom(action.slot, action.bands, action.master) }
+            UiAction.ResetToOriginal -> launch { repository.resetToOriginal() }
+            is UiAction.SetDraftBands -> repository.setDraftBands(action.bands)
+            is UiAction.SetDraftMasterGain -> repository.setDraftMasterGain(action.gain)
+            is UiAction.StartUpdate -> startUpdate(action.packageInfo)
+        }
     }
 
-    fun selectSoundMode(mode: SoundMode) = launch { repository.selectSoundMode(mode) }
+    fun clearMessages() = repository.clearMessages()
 
-    fun setNoiseMode(mode: NoiseMode) = launch { repository.setNoiseMode(mode) }
-
-    fun setAmbientLevel(level: Int) = launch { repository.setAmbientLevel(level) }
-
-    fun setAdaptiveAnc(enabled: Boolean) = launch { repository.setAdaptiveAnc(enabled) }
-
-    fun setMultipoint(enabled: Boolean) = launch { repository.setMultipoint(enabled) }
-
-    fun setAutoPowerOff(minutes: Int) = launch { repository.setAutoPowerOff(minutes) }
-
-    fun setWearingDetection(enabled: Boolean) =
-        launch { repository.setWearingDetection(enabled) }
-
-    fun setSafeMaxVolume(value: Int) = launch { repository.setSafeMaxVolume(value) }
-
-    fun setConnectionMode(mode: ConnectionMode) = launch { repository.setConnectionMode(mode) }
-
-    fun applyRealtime(bands: List<PeqBand>, master: Double) =
-        launch { repository.applyRealtime(bands, master) }
-
-    fun saveCustom(slot: Int, bands: List<PeqBand>, master: Double) =
-        launch { repository.saveCustom(slot, bands, master) }
-
-    fun resetToOriginal() = launch { repository.resetToOriginal() }
-
-    fun startUpdate(packageInfo: UpdatePackage) = launch {
+    private fun startUpdate(packageInfo: UpdatePackage) = launch {
         repository.state.value = repository.state.value.copy(
             busy = true,
             fota = FotaState(running = true, phase = "Downloading ${packageInfo.kind.displayName}"),
@@ -89,12 +101,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setDraftBands(bands: List<PeqBand>) = repository.setDraftBands(bands)
-
-    fun setDraftMasterGain(gain: Double) = repository.setDraftMasterGain(gain)
-
-    fun clearMessages() = repository.clearMessages()
-
     private fun launch(block: suspend () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) { block() }
     }
@@ -102,5 +108,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         repository.close()
         super.onCleared()
+    }
+
+    private companion object {
+        const val KEY_SELECTED_TAB = "selected_tab"
+        const val TAB_COUNT = 4
     }
 }
